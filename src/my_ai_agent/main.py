@@ -3,6 +3,8 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 
 from my_ai_agent.Agents.context_archive import ContextArchive
 from my_ai_agent.Agents.core import init_agent
+from my_ai_agent.Agents.harness import Harness
+from my_ai_agent.LLM_init.model_catalog import DeepSeekModelCatalog
 from my_ai_agent.web.config import Settings
 from my_ai_agent.web.database import Database
 
@@ -43,12 +45,17 @@ def main() -> None:
     settings = Settings()
     settings.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     database = Database(settings.database_url)
+    harness = None
     try:
         database.initialize()
+        archive = ContextArchive(database)
+        catalog = DeepSeekModelCatalog()
+        if settings.harness_tools_enabled:
+            harness = Harness(database, settings, archive, model_catalog=catalog)
         with SqliteSaver.from_conn_string(str(settings.data_dir / "cli-checkpoints.sqlite3")) as saver:
             try:
                 agent = init_agent(
-                    checkpointer=saver, archive=ContextArchive(database),
+                    checkpointer=saver, archive=archive, harness=harness, model_catalog=catalog,
                     context_token_budget=settings.context_token_budget, context_keep_tokens=settings.context_keep_tokens,
                 )
             except Exception as error:
@@ -56,6 +63,8 @@ def main() -> None:
                 return
             chat(agent)
     finally:
+        if harness is not None:
+            harness.close()
         database.engine.dispose()
 
 

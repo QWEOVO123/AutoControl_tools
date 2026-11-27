@@ -7,8 +7,9 @@ from langchain_core.tools import tool
 
 from ._common import (
     IGNORED_DIRECTORIES, MAX_OUTPUT_CHARS, MAX_SCAN_FILES,
-    check_limit, clip, is_sensitive, read_document, resolve_path, tool_errors,
+    check_limit, clip, is_sensitive, read_document, read_text_bytes, resolve_path, tool_errors,
 )
+from .workspace import atomic_write, file_version, mutation_lock, require_version
 
 
 def _matches(relative: str, pattern: str) -> bool:
@@ -144,45 +145,58 @@ def read_file(path: str, start_line: int = 1, max_lines: int = 200) -> dict:
     check_limit(start_line, "start_line", 1_000_000)
     check_limit(max_lines, "max_lines", 500)
     target = resolve_path(path)
-    text, _ = read_document(target)
+    data = read_text_bytes(target)
+    text = data.decode("utf-8-sig")
     lines = text.splitlines()
     selected = lines[start_line - 1:start_line - 1 + max_lines]
     content, truncated = clip("\n".join(f"{number}: {line}" for number, line in enumerate(selected, start_line)))
     return {
         "ok": True, "path": str(target), "content": content, "total_lines": len(lines),
         "start_line": start_line, "has_more": start_line - 1 + len(selected) < len(lines),
-        "truncated": truncated,
+        "truncated": truncated, "version": file_version(data),
     }
 
 
 @tool
 @tool_errors
-def write_file(path: str, content: str, overwrite: bool = False) -> dict:
+def write_file(path: str, content: str, overwrite: bool = False, expected_version: str | None = None) -> dict:
     """创建 UTF-8 文本文件并自动创建父目录，默认拒绝覆盖；有意全量替换才传 overwrite=True。
 
-    已存在文件的局部修改优先用 edit_file。内容上限 1 MiB，拒绝凭据和 Git 内部路径。
+    已存在文件的局部修改优先用 edit_file。全量覆盖时传上一轮 read_file 的 version 防止覆盖其他智能体的修改。
     """
-    if len(content.encode("utf-8")) > 1024 * 1024:
+    data = content.encode("utf-8")
+    if len(data) > 1024 * 1024:
         raise ValueError("写入内容超过 1 MiB。")
     target = resolve_path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with target.open("w" if overwrite else "x", encoding="utf-8", newline="") as stream:
-        stream.write(content)
-    return {"ok": True, "path": str(target), "bytes_written": target.stat().st_size}
+    with mutation_lock(target):
+        if expected_version is not None:
+            require_version(target, expected_version, read_text_bytes(target) if target.exists() else None)
+        atomic_write(target, data, overwrite=overwrite)
+    return {"ok": True, "path": str(target), "bytes_written": len(data), "version": file_version(data)}
 
 
 @tool
 @tool_errors
-def edit_file(path: str, old_text: str, new_text: str, replace_all: bool = False) -> dict:
+def edit_file(
+    path: str, old_text: str, new_text: str, replace_all: bool = False, expected_version: str | None = None,
+) -> dict:
     """精确替换已有 UTF-8 文件中的文本；先 read_file，再提供原样 old_text。
 
     默认 old_text 必须恰好匹配一次；明确批量替换才用 replace_all=True。
-    按 LF 匹配，并保留原文件的 UTF-8 BOM 和 CRLF/LF 换行风格。
+    按 LF 匹配，并保留原文件的 UTF-8 BOM 和 CRLF/LF 换行风格。传 version 可校验读取后的并发修改。
     """
     if not old_text:
         raise ValueError("old_text 不能为空。")
     target = resolve_path(path)
-    original, has_bom = read_document(target)
+    with mutation_lock(target):
+        return _edit_file(target, old_text, new_text, replace_all, expected_version)
+
+
+def _edit_file(target, old_text, new_text, replace_all, expected_version):
+    source = read_text_bytes(target)
+    require_version(target, expected_version, source)
+    original = source.decode("utf-8-sig")
+    has_bom = source.startswith(b"\xef\xbb\xbf")
     newline = "\r\n" if "\r\n" in original else "\n"
     normalized = original.replace("\r\n", "\n")
     old_text = old_text.replace("\r\n", "\n")
@@ -194,5 +208,5 @@ def edit_file(path: str, old_text: str, new_text: str, replace_all: bool = False
     data = (b"\xef\xbb\xbf" if has_bom else b"") + updated.encode("utf-8")
     if len(data) > 1024 * 1024:
         raise ValueError("修改后文件超过 1 MiB。")
-    target.write_bytes(data)
-    return {"ok": True, "path": str(target), "replacements": count}
+    atomic_write(target, data, overwrite=True)
+    return {"ok": True, "path": str(target), "replacements": count, "version": file_version(data)}

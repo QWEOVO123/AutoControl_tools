@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.sqlite import insert
 
 from ..redaction import redact_secrets
-from ..web.models import ContextRecord
+from ..web.models import ContextLink, ContextRecord
 
 SearchScope = Literal["all", "checkpoints", "messages", "tools"]
 CHECKPOINT_PREFIX = "checkpoint-"
@@ -39,7 +39,7 @@ class ContextArchive:
         self.web_threads = web_threads
 
     def _conversation_id(self, thread_id):
-        return thread_id.split(":", 1)[1] if self.web_threads else None
+        return thread_id.split(":", 2)[1] if self.web_threads else None
 
     def save_messages(self, thread_id: str, messages):
         now = time.time()
@@ -61,12 +61,25 @@ class ContextArchive:
             with self.database.session() as db:
                 db.execute(insert(ContextRecord).on_conflict_do_nothing(), rows)
 
-    def save_checkpoint(self, thread_id: str, checkpoint_id: str, summary: str, source_end_id: str | None):
+    def save_checkpoint(
+        self, thread_id: str, checkpoint_id: str, summary: str, source_end_id: str | None, source_ids=(),
+    ):
         with self.database.session() as db:
             db.add(ContextRecord(
                 thread_id=thread_id, id=checkpoint_id, kind="checkpoint", content=redact_secrets(summary),
                 conversation_id=self._conversation_id(thread_id), source_end_id=source_end_id, created_at=time.time(),
             ))
+            db.flush()
+            ids = list(dict.fromkeys(source_ids))
+            for start in range(0, len(ids), 500):
+                existing = db.scalars(select(ContextRecord.id).where(
+                    ContextRecord.thread_id == thread_id, ContextRecord.id.in_(ids[start:start + 500]),
+                )).all()
+                if existing:
+                    db.execute(insert(ContextLink), [
+                        {"thread_id": thread_id, "checkpoint_id": checkpoint_id, "source_id": source_id}
+                        for source_id in existing
+                    ])
 
     def search(self, thread_id: str, query: str, scope: SearchScope, limit: int):
         query = query.strip()

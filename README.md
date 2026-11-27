@@ -68,6 +68,28 @@ uv run my-ai-agent
 输入 `exit` 退出。当前命令入口运行带工具和会话记忆的 Agent；Agent 工厂位于
 `my_ai_agent.Agents.core.init_agent`。
 
+## Harness 工具
+
+Web 的「设置与工具」会显示可调用的工具。CLI 也启用本地工具，通过
+`AGENT_HARNESS_TOOLS_ENABLED=false` 可切回基础工具组。
+
+- **文件与执行**支持 Git unified diff、原子写入、文件版本校验、本地图片、Bash 和 PowerShell、后台任务及持久终端。并行修改时，把读取返回的 `version` 作为 `expected_version` 使用。
+- **协作与历史**支持子智能体、后续消息、团队任务板、Git worktree、技能和会话追溯。从新生成的检查点可回溯到原始归档记录。子智能体控制句柄会随进程退出，已归档的对话会保留。
+- **Web 会话**支持向用户提问、计划审批、附件式交付、会话内定时任务及同一账户下的跨会话发送。定时任务由正在运行的 Web 后端执行。
+- **扩展**支持配置 MCP 和 LSP 服务、通过 Playwright 驱动浏览器、编排工具、检查运行时工具目录，以及启用操作者已安装并配置的 Python 插件。插件模块通过 `AGENT_TOOLS` 字典声明允许调用的函数，插件目录使用 JSON 数组。
+
+可选集成安装方式如下。
+
+    uv sync --locked --extra browser --extra terminal --extra mcp
+    uv run --extra browser playwright install chromium
+
+已安装 Chrome 或 Edge 时，可用 `AGENT_BROWSER_CHANNEL=chrome` 或 `msedge`。本地网页调试需要
+`AGENT_BROWSER_ALLOW_LOCAL=true`。Windows 的持久终端使用 `terminal` 依赖，POSIX 使用系统 PTY。
+`subagent_oar` 需要已安装并认证的 Codex 或 Claude CLI。MCP、LSP 和插件的配置示例在 `.env.example`。
+
+`run_code` 通过 Python 子进程编排工具，`workflow` 接受声明式步骤。普通命令、终端和 Python 进程沿用当前应用的系统权限。
+程序化编排和浏览器按本项目的工具参数调用，工具清单可用 `cordis_inspect` 查询。
+
 ## 项目结构
 
 应用源码位于 `src/my_ai_agent/`，避免与第三方 `langchain` 包重名。

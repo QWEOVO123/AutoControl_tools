@@ -18,7 +18,10 @@ def health():
 
 @router.get("/system", dependencies=[Depends(authenticated)])
 def system(request: Request):
-    tools = [*TOOLS, *context_tools(request.app.state.runtime.archive)]
+    runtime = request.app.state.runtime
+    tools = [*TOOLS, *context_tools(runtime.archive)]
+    if runtime.harness:
+        tools.extend(runtime.harness.tools)
     return {
         "platform": f"{platform.system()} {platform.release()}",
         "python": platform.python_version(), "workspace": str(Path.cwd()),

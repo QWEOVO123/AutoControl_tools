@@ -43,6 +43,7 @@ class PreparedContext:
     source_end_id: str | None = None
     summary_input: list[AnyMessage] | None = None
     tail: list[AnyMessage] | None = None
+    source_ids: tuple[str, ...] = ()
 
 
 def _tokens(value) -> int:
@@ -194,7 +195,10 @@ class ContextMiddleware(AgentMiddleware[ContextState]):
         window = [checkpoint, *prepared.tail]
         if sum(map(_message_tokens, window)) >= sum(map(_message_tokens, prepared.messages)):
             return PreparedContext(prepared.messages)
-        return PreparedContext(window, checkpoint, prepared.source_end_id)
+        return PreparedContext(
+            window, checkpoint, prepared.source_end_id,
+            source_ids=tuple(message.id for message in prepared.summary_input if message.id),
+        )
 
     def _summary_model(self, request):
         model = request.model
@@ -242,6 +246,7 @@ class ContextMiddleware(AgentMiddleware[ContextState]):
         if prepared.checkpoint is not None:
             self.archive.save_checkpoint(
                 thread_id, prepared.checkpoint.id, prepared.checkpoint.content, prepared.source_end_id,
+                prepared.source_ids,
             )
         update = {}
         if response.result:

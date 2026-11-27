@@ -20,6 +20,18 @@ function publicLink(value: unknown) {
   }
 }
 const output = computed(() => record(props.tool.output))
+const downloads = computed(() => {
+  const files = output.value?.files
+  if (props.tool.name !== 'present' || !Array.isArray(files)) return []
+  return files.flatMap((item) => {
+    const file = record(item)
+    const href = file?.download_url
+    return typeof href === 'string' &&
+      /^\/api\/conversations\/[0-9a-f-]{36}\/deliverables\/[0-9a-f]{32}$/.test(href)
+      ? [{ href, name: typeof file?.name === 'string' ? file.name : '交付文件' }]
+      : []
+  })
+})
 const web = computed(() => props.tool.name === 'web_search' || props.tool.name === 'web_fetch')
 const sources = computed(() => {
   const rows = output.value?.results
@@ -75,7 +87,10 @@ function format(value: unknown) {
     <div class="tool-detail">
       <span class="field-label">调用参数</span>
       <pre>{{ format(tool.input) }}</pre>
-      <div v-if="web && sources.length" class="source-list">
+      <div v-if="downloads.length" class="source-list">
+        <a v-for="file in downloads" :key="file.href" :href="file.href" download>{{ file.name }}</a>
+      </div>
+      <div v-else-if="web && sources.length" class="source-list">
         <a
           v-for="(source, index) in sources"
           :key="`${source.href}-${index}`"

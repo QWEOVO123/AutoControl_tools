@@ -7,7 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from .api import attachments, auth, conversations, media, runs, system
+from .api import attachments, auth, conversations, harness, media, runs, system
 from .config import Settings
 from .database import Database
 from .security import AuthService
@@ -69,7 +69,7 @@ def create_app(settings: Settings | None = None, *, agent_factory=None):
             response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
         return response
 
-    for router in (auth.router, conversations.router, runs.router, system.router, attachments.router, media.router):
+    for router in (auth.router, conversations.router, runs.router, system.router, attachments.router, media.router, harness.router):
         app.include_router(router, prefix="/api")
 
     @app.get("/{path:path}", include_in_schema=False)

@@ -29,6 +29,17 @@ my-ai-agent = "my_ai_agent.main:main"
 my-ai-agent-web = "my_ai_agent.web.cli:serve"
 my-ai-agent-user = "my_ai_agent.web.cli:manage_user"
 
+[project.optional-dependencies]
+terminal = [
+    "pywinpty>=3.1.2 ; sys_platform == 'win32'",
+]
+mcp = [
+    "mcp>=2.3,<3",
+]
+browser = [
+    "playwright>=1.65.2",
+]
+
 [build-system]
 requires = ["uv_build>=0.13.9,<0.14.0"]
 build-backend = "uv_build"

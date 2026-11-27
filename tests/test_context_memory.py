@@ -127,7 +127,7 @@ class ContextMemoryTests(unittest.TestCase):
         ):
             settings = Settings(
                 _env_file=None, data_dir=Path(folder), cookie_secure=False,
-                context_keep_tokens=3000,
+                context_keep_tokens=3000, harness_tools_enabled=False,
             )
             with TestClient(create_app(settings)) as client:
                 client.app.state.auth.set_password("tester", "temporary-testing-password", create=True)

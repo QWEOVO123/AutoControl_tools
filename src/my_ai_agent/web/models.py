@@ -1,7 +1,7 @@
 import time
 import uuid
 
-from sqlalchemy import Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import Float, ForeignKey, ForeignKeyConstraint, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
@@ -65,6 +65,30 @@ class ContextRecord(Base):
     content: Mapped[str] = mapped_column(Text)
     source_end_id: Mapped[str | None] = mapped_column(String(160))
     created_at: Mapped[float] = mapped_column(Float)
+
+
+class HarnessRecord(Base):
+    __tablename__ = "harness_records"
+    __table_args__ = (Index("ix_harness_records_kind", "kind"),)
+
+    thread_id: Mapped[str] = mapped_column(String(150), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(32), primary_key=True)
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    conversation_id: Mapped[str | None] = mapped_column(ForeignKey("conversations.id", ondelete="CASCADE"), index=True)
+    data: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[float] = mapped_column(Float, default=time.time)
+
+
+class ContextLink(Base):
+    __tablename__ = "context_links"
+    __table_args__ = (
+        ForeignKeyConstraint(["thread_id", "checkpoint_id"], ["context_records.thread_id", "context_records.id"], ondelete="CASCADE"),
+        ForeignKeyConstraint(["thread_id", "source_id"], ["context_records.thread_id", "context_records.id"], ondelete="CASCADE"),
+        Index("ix_context_links_source", "thread_id", "source_id"),
+    )
+    thread_id: Mapped[str] = mapped_column(String(150), primary_key=True)
+    checkpoint_id: Mapped[str] = mapped_column(String(160), primary_key=True)
+    source_id: Mapped[str] = mapped_column(String(160), primary_key=True)
 
 
 class Attachment(Base):

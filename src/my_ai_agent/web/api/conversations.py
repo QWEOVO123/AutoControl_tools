@@ -40,10 +40,13 @@ async def delete(conversation_id: str, request: Request, background: BackgroundT
             request.app.state.conversations.owned(db, context.user_id, conversation_id)
         if conversation_id in runtime.active:
             raise HTTPException(409, "请先停止这个会话中的任务。")
+        thread_id = f"{context.user_id}:{conversation_id}"
+        if runtime.harness:
+            await asyncio.to_thread(runtime.harness.close, thread_id)
+            await asyncio.to_thread(runtime.harness.downloads.clean, thread_id)
         attachments = request.app.state.attachments
         remote_ids = await asyncio.to_thread(attachments.delete_conversation, context.user_id, conversation_id)
         background.add_task(attachments.delete_remote, remote_ids)
-        thread_id = f"{context.user_id}:{conversation_id}"
         await asyncio.to_thread(JOBS.close, thread_id)
         await runtime.checkpointer.adelete_thread(thread_id)
     return {"ok": True}

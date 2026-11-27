@@ -3,7 +3,7 @@ from typing import Literal
 
 from dotenv import load_dotenv
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, ToolMessage
 from langchain_deepseek import ChatDeepSeek
 
 from ..deepseek_api import ATTACHMENT_REFERENCES
@@ -33,7 +33,38 @@ class AgentChatDeepSeek(ChatDeepSeek):
                 content = outgoing["content"]
                 text_blocks = content if isinstance(content, list) else [{"type": "text", "text": content}]
                 outgoing["content"] = [*files, *text_blocks]
+        if self.model_name in {"deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp"}:
+            self._attach_local_images(messages.to_messages(), payload)
         return payload
+
+    @staticmethod
+    def _attach_local_images(messages, payload):
+        from pathlib import Path
+
+        from ..Tools._common import is_sensitive
+        from ..Tools.local_harness import image_data_url
+
+        images = []
+        for message in reversed(messages):
+            if not isinstance(message, ToolMessage):
+                break
+            artifact = message.artifact
+            if not isinstance(artifact, dict) or not artifact.get("local_image"):
+                continue
+            try:
+                path = Path(artifact["local_image"]).resolve(strict=True)
+                if not is_sensitive(path):
+                    url = image_data_url(path)
+                    images.append({"type": "image_url", "image_url": {"url": url}})
+            except (OSError, ValueError):
+                continue
+            if len(images) >= 4:
+                break
+        if images:
+            payload["messages"].append({"role": "user", "content": [
+                {"type": "text", "text": "以下是刚才的本地图片工具返回的图片。请按原任务继续。"},
+                *reversed(images),
+            ]})
 
 
 def LLM_init(

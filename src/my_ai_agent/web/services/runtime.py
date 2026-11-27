@@ -12,6 +12,7 @@ from sqlalchemy import select
 from ...Agents.context import COMPACTION_TAG
 from ...Agents.context_archive import ContextArchive, describe_message
 from ...Agents.core import init_agent
+from ...Agents.harness import Harness
 from ...LLM_init.deepseek_init import OutputMode, ReasoningEffort
 from ...LLM_init.model_catalog import DeepSeekModelCatalog
 from ...Tools.jobs import JOBS
@@ -47,6 +48,12 @@ class AgentRuntime:
         self.attachments = attachments
         self.archive = ContextArchive(database, web_threads=True)
         self.model_catalog = DeepSeekModelCatalog()
+        self.harness = Harness(
+            database, settings, self.archive, web=True, dispatch=self.dispatch,
+            model_catalog=self.model_catalog,
+        ) if settings.harness_tools_enabled else None
+        self.scheduler = asyncio.create_task(self._schedule_loop()) if self.harness else None
+        self.background = set()
         self.agents = {}
         self.agent_lock = asyncio.Lock()
         self.guard = asyncio.Lock()
@@ -64,6 +71,7 @@ class AgentRuntime:
                         reasoning_effort=effort, output_mode=output_mode,
                         archive=self.archive, context_token_budget=self.settings.context_token_budget,
                         context_keep_tokens=self.settings.context_keep_tokens, model_catalog=self.model_catalog,
+                        harness=self.harness,
                     )
                 self.agents[key] = agent
             return self.agents[key]
@@ -272,6 +280,9 @@ class AgentRuntime:
                 await queue.put({"type": "usage.completed", "usage": usage})
         except asyncio.CancelledError:
             status = "cancelled"
+            if self.harness:
+                self.harness.delegation.stop(handle["thread_id"])
+                self.harness.questions.cancel(handle["thread_id"])
         except DeepSeekError as exc:
             status = "failed"
             error = str(exc)
@@ -315,12 +326,70 @@ class AgentRuntime:
                 handle["task"].cancel()
         return {"ok": True, "was_running": handle is not None}
 
+    async def dispatch(self, key, content, *, schedule_id=None):
+        user_id, conversation_id = key.split(":", 1)
+        try:
+            stream = await self.start(user_id, conversation_id, content)
+        except HTTPException as error:
+            return {"ok": False, "error": error.detail, "status_code": error.status_code}
+
+        async def consume():
+            status = "interrupted"
+            try:
+                async for event in stream:
+                    first = event.splitlines()[0]
+                    if first in {"event: run.completed", "event: run.failed", "event: run.cancelled"}:
+                        status = first.removeprefix("event: run.")
+            finally:
+                if schedule_id and self.harness:
+                    with suppress(ValueError):
+                        self.harness.store.update(key, "schedule", schedule_id, lambda row: (
+                            {**row, "last_status": status, "last_finished_at": time.time()} if row else None
+                        ))
+
+        task = asyncio.create_task(consume())
+        self.background.add(task)
+        def done(item):
+            self.background.discard(item)
+            if not item.cancelled():
+                item.exception()
+        task.add_done_callback(done)
+        return {"ok": True, "status": "queued", "conversation_id": conversation_id}
+
+    async def _schedule_loop(self):
+        while True:
+            await asyncio.sleep(1)
+            jobs = await asyncio.to_thread(self.harness.schedules)
+            for key, job in jobs:
+                now = time.time()
+                if not job["enabled"] or job["next_at"] > now:
+                    continue
+                accepted = await self.dispatch(key, job["prompt"], schedule_id=job["id"])
+                if not accepted["ok"]:
+                    continue
+                def advance(row):
+                    if row is None or row["next_at"] != job["next_at"]:
+                        return row
+                    interval = row["interval_seconds"]
+                    return {
+                        **row, "last_status": "queued", "enabled": interval is not None,
+                        "next_at": now + interval if interval else now,
+                    }
+                self.harness.store.update(key, "schedule", job["id"], advance)
+
     async def shutdown(self):
+        if self.scheduler:
+            self.scheduler.cancel()
+            await asyncio.gather(self.scheduler, return_exceptions=True)
+        background = list(self.background)
+        for task in background:
+            task.cancel()
+        await asyncio.gather(*background, return_exceptions=True)
         tasks = [item["task"] for item in self.active.values() if item["task"]]
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-        await asyncio.to_thread(JOBS.close)
+        await asyncio.to_thread(self.harness.close if self.harness else JOBS.close)
 
     def recover(self):
         with self.database.session() as db:

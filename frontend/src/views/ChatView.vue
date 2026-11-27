@@ -22,6 +22,7 @@ import { useChat } from '../stores/chat'
 import { useAuth } from '../stores/auth'
 import ChatMessage from '../components/ChatMessage.vue'
 import ToolCard from '../components/ToolCard.vue'
+import ToolQuestion from '../components/ToolQuestion.vue'
 import type { OutputMode, ReasoningEffort } from '../types'
 
 const chat = useChat(),
@@ -32,6 +33,9 @@ const id = computed(() => (typeof route.params.id === 'string' ? route.params.id
 const messages = computed(() => chat.messages[id.value] ?? [])
 const conversation = computed(() => chat.conversations.find((item) => item.id === id.value))
 const traces = computed(() => messages.value.flatMap((message) => message.tool_events))
+const questionsAvailable = computed(() =>
+  Boolean(chat.system?.tools.some((tool) => tool.name === 'ask_user_question')),
+)
 const running = computed(() => chat.streamingId === id.value || chat.remoteRunning[id.value])
 const reasoningEffort = ref<ReasoningEffort>('none')
 const outputMode = ref<OutputMode>('text')
@@ -272,6 +276,7 @@ function keydown(event: KeyboardEvent) {
           </div>
         </div>
         <div class="composer-area">
+          <ToolQuestion :conversation-id="id" :enabled="questionsAvailable" />
           <div v-if="error" class="error-banner" role="alert">
             {{ error
             }}<button class="icon-button" aria-label="关闭错误" @click="error = ''">

@@ -196,6 +196,14 @@ class JobRegistry:
                 raise ValueError("当前会话找不到此任务，任务可能已过期。")
             return job
 
+    def list(self, owner):
+        with self.lock:
+            self._prune()
+            return [
+                {"job_id": job.id, "status": job.status, "workdir": str(job.workdir), "exit_code": job.process.poll()}
+                for job in self.jobs.values() if job.owner == owner
+            ]
+
     def close(self, owner=None):
         with self.lock:
             jobs = [job for job in self.jobs.values() if owner is None or job.owner == owner]
@@ -205,6 +213,12 @@ class JobRegistry:
         deadline = time.monotonic() + 15
         for job in jobs:
             job.done.wait(max(0, deadline - time.monotonic()))
+
+    def request_cancel(self, owner):
+        with self.lock:
+            for job in self.jobs.values():
+                if job.owner == owner and not job.done.is_set():
+                    job.cancel.set()
 
 
 JOBS = JobRegistry()

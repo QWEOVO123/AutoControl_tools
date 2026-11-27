@@ -11,6 +11,7 @@ import tempfile
 from langchain_core.tools import tool
 
 from ._common import check_limit, tool_errors
+from .workspace import workspace_path
 
 
 def _stop_process_tree(process: subprocess.Popen) -> None:
@@ -34,7 +35,7 @@ def _stop_process_tree(process: subprocess.Popen) -> None:
 
 
 def _working_directory(workdir: str) -> Path:
-    directory = Path(workdir).expanduser().resolve()
+    directory = workspace_path(workdir)
     if not directory.is_dir():
         raise ValueError("workdir 必须是已存在的目录。")
     return directory
@@ -56,9 +57,10 @@ def _process_options(directory: Path) -> dict:
 def _shell_command(command: str) -> list[str]:
     if not command.strip():
         raise ValueError("command 不能为空。")
-    if os.name != "nt":
-        return ["/bin/sh", "-c", command]
+    return ["/bin/sh", "-c", command] if os.name != "nt" else powershell_command(command)
 
+
+def powershell_command(command: str) -> list[str]:
     shell = shutil.which("pwsh") or shutil.which("powershell")
     if not shell:
         raise ValueError("找不到 PowerShell，请安装 PowerShell 或检查 PATH。")

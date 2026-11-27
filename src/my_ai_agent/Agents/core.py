@@ -20,6 +20,7 @@ def init_agent(
     *, checkpointer=None, probe: bool = True, reasoning_effort: ReasoningEffort = "none",
     output_mode: OutputMode = "text", archive=None, context_token_budget: int | None = None,
     context_keep_tokens: int = 16_000, model_catalog: DeepSeekModelCatalog | None = None,
+    harness=None, delegated: bool = False,
 ):
     """初始化 AI Agent。"""
 
@@ -44,6 +45,21 @@ def init_agent(
 
     tools = list(TOOLS)
     middleware = []
+    if harness is not None:
+        extras = harness.tools
+        if delegated:
+            extras = [item for item in extras if item.name not in {
+                "subagent", "subagent_fork", "ralph", "subagent_oar", "session_send_message", "schedule_create", "schedule_edit",
+            }]
+        tools.extend(extras)
+        middleware.append(harness.middleware)
+        system_prompt += (
+            "\n\n# 并发与工具交互\n"
+            "先读文件，再带上 version 进行有条件修改。独立任务才委派子智能体，给每个执行者分配不同文件或 worktree。"
+            "子智能体运行期间不要并行覆盖它负责的文件。Shell、代码生成器和格式化器也要协调。"
+            "通过 wait_agent 收集结果并验证最终差异。ask_user_question 返回用户答复，exit_plan_mode 未批准时继续规划。"
+            "跨会话发送、定时任务和持续目标必须来自用户明确要求。\n"
+        )
     if archive is not None:
         limits = (model_catalog or DeepSeekModelCatalog()).limits_for(llm)
         output_limit = positive_int(getattr(llm, "max_tokens", None))
@@ -64,6 +80,8 @@ def init_agent(
             archive, budget=budget, keep_tokens=context_keep_tokens, tools=tools,
             system_prompt=system_prompt, summary_max_tokens=summary_max_tokens,
         ))
+    if harness is not None and not delegated:
+        harness.base_tools = [item for item in tools if item.name not in {extension.name for extension in harness.tools}]
 
     agent = create_agent(
         model=llm,
