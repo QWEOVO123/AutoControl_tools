@@ -17,13 +17,11 @@ class Settings(BaseSettings):
     max_parallel_runs: int = Field(default=2, ge=1, le=8)
     context_token_budget: int | None = Field(default=None, ge=4_096)
     context_keep_tokens: int = Field(default=16_000, ge=800, le=120_000)
-    harness_tools_enabled: bool = True
     browser_channel: str | None = None
     browser_allow_local: bool = False
     mcp_servers: dict[str, str | list[str]] = Field(default_factory=dict)
     lsp_servers: dict[str, list[str]] = Field(default_factory=dict)
     plugin_modules: dict[str, str] = Field(default_factory=dict)
-    plugin_catalogs: list[str] = Field(default_factory=list)
 
     @property
     def database_url(self) -> str:

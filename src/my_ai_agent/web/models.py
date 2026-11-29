@@ -27,6 +27,35 @@ class LoginSession(Base):
     expires_at: Mapped[float] = mapped_column(Float, index=True)
 
 
+class ToolPreferences(Base):
+    __tablename__ = "tool_preferences"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    advanced_enabled: Mapped[bool] = mapped_column(default=False)
+
+
+class MCPConnection(Base):
+    __tablename__ = "mcp_connections"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    transport: Mapped[str] = mapped_column(String(8))
+    target: Mapped[str] = mapped_column(Text)
+
+
+class Reminder(Base):
+    __tablename__ = "reminders"
+    __table_args__ = (Index("ix_reminders_due", "notified_at", "cancelled_at", "due_at"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=identifier)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    message: Mapped[str] = mapped_column(Text)
+    due_at: Mapped[float] = mapped_column(Float)
+    notified_at: Mapped[float | None] = mapped_column(Float)
+    cancelled_at: Mapped[float | None] = mapped_column(Float)
+    read_at: Mapped[float | None] = mapped_column(Float)
+    cleared_at: Mapped[float | None] = mapped_column(Float)
+
+
 class Conversation(Base):
     __tablename__ = "conversations"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=identifier)
@@ -51,6 +80,12 @@ class MessageReasoning(Base):
     __tablename__ = "message_reasoning"
     message_id: Mapped[str] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"), primary_key=True)
     content: Mapped[str] = mapped_column(Text)
+
+
+class MessageProgress(Base):
+    __tablename__ = "message_progress"
+    message_id: Mapped[str] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"), primary_key=True)
+    segments: Mapped[str] = mapped_column(Text)
 
 
 class ContextRecord(Base):

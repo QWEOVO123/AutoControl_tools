@@ -900,6 +900,7 @@ dependencies = [
     { name = "langchain-deepseek" },
     { name = "langgraph" },
     { name = "langgraph-checkpoint-sqlite" },
+    { name = "mcp" },
     { name = "openai" },
     { name = "pwdlib", extra = ["argon2"] },
     { name = "pydantic-settings" },
@@ -907,14 +908,12 @@ dependencies = [
     { name = "python-multipart" },
     { name = "sqlalchemy" },
     { name = "uvicorn" },
+    { name = "websockets" },
 ]
 
 [package.optional-dependencies]
 browser = [
     { name = "playwright" },
-]
-mcp = [
-    { name = "mcp" },
 ]
 terminal = [
     { name = "pywinpty", marker = "sys_platform == 'win32'" },
@@ -929,7 +928,7 @@ requires-dist = [
     { name = "langchain-deepseek", specifier = ">=1.2.1" },
     { name = "langgraph", specifier = ">=1.2.24" },
     { name = "langgraph-checkpoint-sqlite", specifier = ">=3.1.3" },
-    { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.3,<3" },
+    { name = "mcp", specifier = ">=2.3,<3" },
     { name = "openai", specifier = ">=3.59.0" },
     { name = "playwright", marker = "extra == 'browser'", specifier = ">=1.65.2" },
     { name = "pwdlib", extras = ["argon2"], specifier = ">=0.4.2" },
@@ -939,8 +938,9 @@ requires-dist = [
     { name = "pywinpty", marker = "sys_platform == 'win32' and extra == 'terminal'", specifier = ">=3.1.2" },
     { name = "sqlalchemy", specifier = ">=2.1.9" },
     { name = "uvicorn", specifier = ">=0.54.0" },
+    { name = "websockets", specifier = ">=17.4" },
 ]
-provides-extras = ["terminal", "mcp", "browser"]
+provides-extras = ["terminal", "browser"]
 
 [package.metadata.requires-dev]
 dev = []

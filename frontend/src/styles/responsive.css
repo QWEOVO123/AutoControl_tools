@@ -282,9 +282,6 @@
   .user-content {
     font-size: 0.86rem;
   }
-  .tool-summary span {
-    display: none;
-  }
   .inspector {
     top: 64px;
     width: min(330px, 92vw);
@@ -404,8 +401,6 @@
 .composer-disclaimer,
 .help-note,
 .agent-tag,
-.tool-summary,
-.tool-summary span,
 .inspector-description,
 .inspector-empty p,
 .field-label,

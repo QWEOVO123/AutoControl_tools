@@ -1,3 +1,4 @@
+import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
@@ -17,8 +18,9 @@ from my_ai_agent.Agents.context_archive import ContextArchive
 from my_ai_agent.Agents.harness import Harness
 from my_ai_agent.Tools.file_tools import edit_file, read_file
 from my_ai_agent.Tools.browser_tools import BrowserSessions, browser_tools
-from my_ai_agent.Tools.integration_tools import lsp_tool, mcp_tools
+from my_ai_agent.Tools.integration_tools import lsp_tool
 from my_ai_agent.Tools.local_harness import apply_patch, git as run_git
+from my_ai_agent.Tools.mcp_client import mcp_request
 from my_ai_agent.Tools.workspace import WORKSPACE
 from my_ai_agent.web.app import create_app
 from my_ai_agent.web.config import Settings
@@ -167,10 +169,6 @@ while True:
         self.assertIn("'character': 0", result["result"]["contents"])
 
     def test_mcp_resources_over_stdio(self):
-        try:
-            import mcp
-        except ImportError:
-            self.skipTest("optional MCP client is not installed")
         server = self.path / "mcp_server.py"
         server.write_text("""
 from mcp.server.mcpserver import MCPServer
@@ -180,13 +178,11 @@ def example() -> str:
     return "resource content"
 server.run(transport="stdio")
 """, encoding="utf-8")
-        tools = {item.name: item for item in mcp_tools({"test": [sys.executable, "-u", str(server)]})}
-        listed = tools["list_mcp_resources"].invoke({"server": "test"})
-        self.assertTrue(listed["ok"], listed)
-        self.assertEqual(listed["result"]["resources"][0]["uri"], "fixture://example")
-        found = tools["read_mcp_resource"].invoke({"server": "test", "uri": "fixture://example"})
-        self.assertTrue(found["ok"], found)
-        self.assertEqual(found["result"]["contents"][0]["text"], "resource content")
+        config = (sys.executable, "-u", str(server))
+        listed = asyncio.run(mcp_request(config, self.path, "list_resources"))
+        self.assertEqual(listed["resources"][0]["uri"], "fixture://example")
+        found = asyncio.run(mcp_request(config, self.path, "read_resource", uri="fixture://example"))
+        self.assertEqual(found["contents"][0]["text"], "resource content")
 
     @unittest.skipUnless(os.getenv("AGENT_TEST_BROWSER_CHANNEL"), "requires an installed browser channel")
     def test_browser_tools_use_a_local_fixture(self):

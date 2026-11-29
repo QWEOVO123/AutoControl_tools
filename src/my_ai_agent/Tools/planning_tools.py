@@ -13,6 +13,7 @@ from langchain_core.tools import StructuredTool
 from ..Agents.harness_store import root_key, thread_key
 from ..redaction import redact_secrets
 from ._common import tool_errors
+from .reminder_tools import due_time
 
 TaskStatus = Literal["pending", "in_progress", "completed", "blocked"]
 GoalStatus = Literal["active", "paused", "completed", "blocked"]
@@ -230,15 +231,19 @@ def planning_tools(store, questions, *, enable_schedule):
 def schedule_tools(store):
     @tool
     @tool_errors
-    def schedule_create(prompt: str, run_at: str, runtime: ToolRuntime, interval_seconds: int | None = None) -> dict:
-        """按用户要求创建后台定时运行。run_at 是带时区的 ISO 8601，重复间隔至少 60 秒。"""
-        instant = datetime.fromisoformat(run_at)
-        if instant.tzinfo is None or instant.timestamp() <= time.time():
-            raise ValueError("run_at 须带时区且是未来时间。")
+    def schedule_create(
+        prompt: str, runtime: ToolRuntime, run_at: str | None = None, interval_seconds: int | None = None,
+        delay_seconds: int | None = None,
+    ) -> dict:
+        """到点让 Agent 在当前会话实际执行任务。单纯提醒用户时用 reminder_create。
+
+        在带时区的 ISO 8601 run_at 与 delay_seconds 中选一个。重复间隔至少 60 秒。
+        """
+        scheduled_at = due_time(run_at, delay_seconds)
         if interval_seconds is not None and not 60 <= interval_seconds <= 31_536_000:
             raise ValueError("重复间隔须为 60–31536000 秒。")
         return {"ok": True, **store.add(root_key(thread_key(runtime)), "schedule", {
-            "prompt": text_input(prompt), "next_at": instant.timestamp(), "interval_seconds": interval_seconds,
+            "prompt": text_input(prompt), "next_at": scheduled_at, "interval_seconds": interval_seconds,
             "enabled": True, "last_status": None,
         })}
 

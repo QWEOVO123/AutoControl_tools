@@ -1,3 +1,5 @@
+import asyncio
+
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy import delete
 
@@ -24,15 +26,17 @@ def me(context: AuthContext = Depends(authenticated)):
 
 
 @router.post("/logout")
-def logout(request: Request, response: Response, context: AuthContext = Depends(authorized_write)):
+async def logout(request: Request, response: Response, context: AuthContext = Depends(authorized_write)):
     with request.app.state.database.session() as db:
         db.execute(delete(LoginSession).where(LoginSession.token_hash == context.session_hash))
+    request.app.state.realtime.revoke(context.user_id, context.session_hash)
     response.delete_cookie(COOKIE_NAME, path="/")
     return {"ok": True}
 
 
 @router.post("/password")
-def password(payload: PasswordInput, request: Request, response: Response, context: AuthContext = Depends(authorized_write)):
-    request.app.state.auth.change_password(context, payload.current_password, payload.new_password)
+async def password(payload: PasswordInput, request: Request, response: Response, context: AuthContext = Depends(authorized_write)):
+    await asyncio.to_thread(request.app.state.auth.change_password, context, payload.current_password, payload.new_password)
+    request.app.state.realtime.revoke(context.user_id)
     response.delete_cookie(COOKIE_NAME, path="/")
     return {"ok": True}

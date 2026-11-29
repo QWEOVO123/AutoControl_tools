@@ -50,8 +50,7 @@ def main() -> None:
         database.initialize()
         archive = ContextArchive(database)
         catalog = DeepSeekModelCatalog()
-        if settings.harness_tools_enabled:
-            harness = Harness(database, settings, archive, model_catalog=catalog)
+        harness = Harness(database, settings, archive, model_catalog=catalog)
         with SqliteSaver.from_conn_string(str(settings.data_dir / "cli-checkpoints.sqlite3")) as saver:
             try:
                 agent = init_agent(

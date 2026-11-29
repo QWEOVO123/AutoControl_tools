@@ -1,5 +1,6 @@
 import asyncio
 from contextlib import suppress
+from copy import deepcopy
 import json
 import os
 import re
@@ -18,7 +19,8 @@ from ...LLM_init.model_catalog import DeepSeekModelCatalog
 from ...Tools.jobs import JOBS
 from ...deepseek_api import ATTACHMENT_REFERENCES, DeepSeekError
 from ...redaction import redact_secrets
-from ..models import ContextRecord, Message, MessageReasoning, MessageUsage, Run
+from ..models import Attachment, ContextRecord, Message, MessageProgress, MessageReasoning, MessageUsage, Run
+from ..schemas import ConversationOutput, attachment_output, message_output
 from .conversations import ConversationService
 
 
@@ -40,19 +42,20 @@ def sse(event):
 
 
 class AgentRuntime:
-    def __init__(self, database, checkpointer, settings, agent_factory=None, *, attachments=None):
+    def __init__(self, database, checkpointer, settings, agent_factory=None, *, attachments=None, realtime=None, reminders=None, tool_access=None):
         self.database = database
         self.checkpointer = checkpointer
         self.settings = settings
         self.agent_factory = agent_factory
         self.attachments = attachments
+        self.realtime = realtime
         self.archive = ContextArchive(database, web_threads=True)
         self.model_catalog = DeepSeekModelCatalog()
         self.harness = Harness(
             database, settings, self.archive, web=True, dispatch=self.dispatch,
-            model_catalog=self.model_catalog,
-        ) if settings.harness_tools_enabled else None
-        self.scheduler = asyncio.create_task(self._schedule_loop()) if self.harness else None
+            model_catalog=self.model_catalog, reminders=reminders, tool_access=tool_access,
+        )
+        self.scheduler = asyncio.create_task(self._schedule_loop())
         self.background = set()
         self.agents = {}
         self.agent_lock = asyncio.Lock()
@@ -78,7 +81,7 @@ class AgentRuntime:
 
     async def start(
         self, user_id, conversation_id, content, effort: ReasoningEffort = "none",
-        attachment_ids=(), output_mode: OutputMode = "text",
+        attachment_ids=(), output_mode: OutputMode = "text", *, scheduled=False,
     ):
         content = content.strip()
         if not content and not attachment_ids:
@@ -93,7 +96,10 @@ class AgentRuntime:
                 if len(self.active) >= self.settings.max_parallel_runs:
                     raise HTTPException(429, "运行中的任务较多，请稍后重试。")
                 now = time.time()
-                user_message = Message(conversation_id=conversation_id, role="user", content=content, created_at=now)
+                user_message = Message(
+                    conversation_id=conversation_id, role="scheduled" if scheduled else "user",
+                    content=content, created_at=now,
+                )
                 db.add(user_message)
                 reply = Message(conversation_id=conversation_id, role="assistant", status="running", created_at=now + 0.000001)
                 db.add(reply)
@@ -115,10 +121,70 @@ class AgentRuntime:
                 handle = {
                     "id": run.id, "message_id": reply.id, "task": None,
                     "user_message_id": user_message.id, "thread_id": thread_id, "cancelled": False,
-                    "attachment_ids": attachment_ids, "output_mode": output_mode,
+                    "attachment_ids": attachment_ids, "output_mode": output_mode, "user_id": user_id,
+                    "input": {
+                        **message_output(user_message),
+                        "attachments": [attachment_output(db.get(Attachment, item)) for item in attachment_ids],
+                    },
+                    "reply": {**message_output(reply), "thinking": effort != "none"},
+                    "conversation": ConversationOutput.model_validate(conversation).model_dump(),
+                    "sequence": 0,
                 }
             self.active[conversation_id] = handle
+            if self.realtime:
+                self.realtime.publish(user_id, {
+                    "type": "conversation.started", "conversation": handle["conversation"], "run_id": handle["id"],
+                    "input": deepcopy(handle["input"]), "reply": deepcopy(handle["reply"]),
+                })
         return self._stream(conversation_id, content, handle, effort)
+
+    def _relay(self, conversation_id, handle, event):
+        reply = handle["reply"]
+        kind = event["type"]
+        if kind == "message.delta":
+            reply["content"] += event["text"]
+            reply["thinking"] = False
+        elif kind == "message.step":
+            if event["text"]:
+                reply.setdefault("progress", []).append(event["text"])
+            reply["content"] = ""
+        elif kind == "reasoning.delta":
+            reply["reasoning"] = reply.get("reasoning", "") + event["text"]
+            reply["thinking"] = True
+        elif kind in {"attachment.preparing", "attachment.ready"}:
+            reply["preparing"] = kind == "attachment.preparing"
+        elif kind == "usage.completed":
+            reply["usage"] = event["usage"]
+        elif kind in {"tool.started", "tool.completed"}:
+            reply["thinking"] = False
+            tool = event["tool"]
+            tools = reply["tool_events"]
+            index = next((index for index, item in enumerate(tools) if item["id"] == tool["id"]), len(tools))
+            tools[index:index + 1] = [tool]
+        if self.realtime:
+            handle["sequence"] += 1
+            self.realtime.publish(handle["user_id"], {
+                "type": "conversation.event", "conversation_id": conversation_id,
+                "run_id": handle["id"], "message_id": handle["message_id"],
+                "sequence": handle["sequence"], "event": event,
+            })
+
+    def live_detail(self, conversation_id, result):
+        handle = self.active.get(conversation_id)
+        result["running"] = handle is not None
+        if handle is not None:
+            result["live_run"] = {"id": handle["id"], "sequence": handle["sequence"]}
+            by_id = {message["id"]: message for message in result["messages"]}
+            for name in ("input", "reply"):
+                message = handle[name]
+                by_id[message["id"]] = deepcopy(message)
+            result["messages"] = list(by_id.values())
+        return result
+
+    def _terminal_event(self, handle):
+        with self.database.session() as db:
+            run = db.get(Run, handle["id"])
+            return {"type": f"run.{run.status}", "run_id": run.id, "error": run.error}
 
     async def _stream(self, conversation_id, content, handle, effort):
         queue = asyncio.Queue(maxsize=256)
@@ -128,7 +194,9 @@ class AgentRuntime:
             yield sse({"type": "run.started", "run_id": handle["id"], "message_id": handle["message_id"]})
             while True:
                 if not queue.empty():
-                    yield sse(queue.get_nowait())
+                    event = queue.get_nowait()
+                    self._relay(conversation_id, handle, event)
+                    yield sse(event)
                 elif task.done():
                     break
                 else:
@@ -136,7 +204,9 @@ class AgentRuntime:
                     try:
                         done, _ = await asyncio.wait({waiter, task}, timeout=15, return_when=asyncio.FIRST_COMPLETED)
                         if waiter in done:
-                            yield sse(waiter.result())
+                            event = waiter.result()
+                            self._relay(conversation_id, handle, event)
+                            yield sse(event)
                         elif not done:
                             yield ": keepalive\n\n"
                     finally:
@@ -144,15 +214,15 @@ class AgentRuntime:
                             waiter.cancel()
                         await asyncio.gather(waiter, return_exceptions=True)
             self._finish_unstarted(handle)
-            with self.database.session() as db:
-                run = db.get(Run, handle["id"])
-                yield sse({"type": f"run.{run.status}", "run_id": run.id, "error": run.error})
+            yield sse(self._terminal_event(handle))
         finally:
             if not task.done():
                 task.cancel()
             await asyncio.gather(task, return_exceptions=True)
             self._finish_unstarted(handle)
             self.active.pop(conversation_id, None)
+            if self.realtime:
+                self._relay(conversation_id, handle, self._terminal_event(handle))
 
     def _finish_unstarted(self, handle):
         # A request may be cancelled before the execution coroutine first runs.
@@ -167,6 +237,7 @@ class AgentRuntime:
 
     async def _execute(self, conversation_id, content, handle, queue, effort):
         text = []
+        progress = []
         reasoning = []
         tools = {}
         status = "completed"
@@ -240,6 +311,12 @@ class AgentRuntime:
                                 text.append(delta)
                                 await queue.put({"type": "message.delta", "text": delta})
                 elif kind == "on_tool_start":
+                    if text:
+                        step = redact_secrets("".join(text).strip())
+                        text.clear()
+                        if step:
+                            progress.append(step)
+                        await queue.put({"type": "message.step", "text": step})
                     tool_id = str(event["run_id"])
                     item = {"id": tool_id, "name": event["name"], "input": public_data(data.get("input")), "status": "running", "started_at": time.time()}
                     tools[tool_id] = item
@@ -280,9 +357,8 @@ class AgentRuntime:
                 await queue.put({"type": "usage.completed", "usage": usage})
         except asyncio.CancelledError:
             status = "cancelled"
-            if self.harness:
-                self.harness.delegation.stop(handle["thread_id"])
-                self.harness.questions.cancel(handle["thread_id"])
+            self.harness.delegation.stop(handle["thread_id"])
+            self.harness.questions.cancel(handle["thread_id"])
         except DeepSeekError as exc:
             status = "failed"
             error = str(exc)
@@ -299,9 +375,11 @@ class AgentRuntime:
                 message = db.get(Message, handle["message_id"])
                 run = db.get(Run, handle["id"])
                 if message:
-                    message.content = "".join(text)
+                    message.content = redact_secrets("".join(text))
                     message.status = status
                     message.tool_events = json.dumps(list(tools.values()), ensure_ascii=False)
+                    if progress:
+                        db.add(MessageProgress(message_id=message.id, segments=json.dumps(progress, ensure_ascii=False)))
                     if status == "completed" and usage:
                         db.add(MessageUsage(message_id=message.id, **usage))
                     if reasoning:
@@ -329,7 +407,7 @@ class AgentRuntime:
     async def dispatch(self, key, content, *, schedule_id=None):
         user_id, conversation_id = key.split(":", 1)
         try:
-            stream = await self.start(user_id, conversation_id, content)
+            stream = await self.start(user_id, conversation_id, content, scheduled=schedule_id is not None)
         except HTTPException as error:
             return {"ok": False, "error": error.detail, "status_code": error.status_code}
 
@@ -378,9 +456,8 @@ class AgentRuntime:
                 self.harness.store.update(key, "schedule", job["id"], advance)
 
     async def shutdown(self):
-        if self.scheduler:
-            self.scheduler.cancel()
-            await asyncio.gather(self.scheduler, return_exceptions=True)
+        self.scheduler.cancel()
+        await asyncio.gather(self.scheduler, return_exceptions=True)
         background = list(self.background)
         for task in background:
             task.cancel()
@@ -389,7 +466,7 @@ class AgentRuntime:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-        await asyncio.to_thread(self.harness.close if self.harness else JOBS.close)
+        await asyncio.to_thread(self.harness.close)
 
     def recover(self):
         with self.database.session() as db:

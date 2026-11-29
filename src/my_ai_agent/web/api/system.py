@@ -16,17 +16,16 @@ def health():
     return {"status": "ok"}
 
 
-@router.get("/system", dependencies=[Depends(authenticated)])
-def system(request: Request):
+@router.get("/system")
+def system(request: Request, context=Depends(authenticated)):
     runtime = request.app.state.runtime
     tools = [*TOOLS, *context_tools(runtime.archive)]
-    if runtime.harness:
-        tools.extend(runtime.harness.tools)
+    tools.extend(runtime.harness.available_tools(context.user_id, runtime.harness.tools))
     return {
         "platform": f"{platform.system()} {platform.release()}",
         "python": platform.python_version(), "workspace": str(Path.cwd()),
         "model": os.getenv("DEEPSEEK_MODEL", "deepseek-flash"),
         "model_configured": bool(os.getenv("DEEPSEEK_API_KEY")),
-        "transport": "HTTP / SSE", "elevation_enabled": False,
+        "transport": "HTTP / SSE / WebSocket", "elevation_enabled": False,
         "tools": [{"name": item.name, "description": item.description.splitlines()[0]} for item in tools],
     }

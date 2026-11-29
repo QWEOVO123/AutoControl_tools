@@ -35,9 +35,10 @@ export interface TokenUsage {
 
 export interface Message {
   id: string
-  role: 'user' | 'assistant'
+  role: 'user' | 'assistant' | 'scheduled'
   content: string
   reasoning?: string | null
+  progress?: string[]
   thinking?: boolean
   preparing?: boolean
   attachments?: Attachment[]
@@ -51,6 +52,7 @@ export interface ConversationDetail {
   conversation: Conversation
   messages: Message[]
   running: boolean
+  live_run?: { id: string; sequence: number }
 }
 export interface SystemInfo {
   platform: string
@@ -65,6 +67,7 @@ export interface SystemInfo {
 export type RunEvent =
   | { type: 'run.started'; run_id: string; message_id: string }
   | { type: 'message.delta'; text: string }
+  | { type: 'message.step'; text: string }
   | { type: 'reasoning.delta'; text: string }
   | { type: 'attachment.preparing' }
   | { type: 'attachment.ready' }
@@ -74,4 +77,56 @@ export type RunEvent =
       type: 'run.completed' | 'run.cancelled' | 'run.failed'
       run_id: string
       error?: string | null
+    }
+
+export interface ReminderNotification {
+  id: string
+  message: string
+  due_at: number
+  notified_at: number
+  read: boolean
+}
+
+export interface McpApproval {
+  id: string
+  transport: 'http' | 'stdio'
+  target: string
+  conversation_id: string
+  expires_at: number
+}
+
+export interface ToolAccessSnapshot {
+  advanced_enabled: boolean
+  configured_servers: string[]
+  pending: McpApproval[]
+  connections: {
+    id: string
+    name: string
+    transport: McpApproval['transport']
+    target: string
+    available: boolean
+  }[]
+}
+
+export type RealtimeEvent =
+  | { type: 'ready' | 'ping' }
+  | { type: 'tool_access.changed' }
+  | { type: 'notification.created'; notification: ReminderNotification }
+  | { type: 'notifications.changed'; action: 'read' | 'clear'; notification_id: string | null }
+  | { type: 'conversation.changed'; conversation: Conversation }
+  | { type: 'conversation.deleted'; conversation_id: string }
+  | {
+      type: 'conversation.started'
+      conversation: Conversation
+      run_id: string
+      input: Message
+      reply: Message
+    }
+  | {
+      type: 'conversation.event'
+      conversation_id: string
+      run_id: string
+      message_id: string
+      sequence: number
+      event: RunEvent
     }

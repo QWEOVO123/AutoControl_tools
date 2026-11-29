@@ -16,20 +16,23 @@ def list_conversations(request: Request, context: AuthContext = Depends(authenti
 
 
 @router.post("", status_code=201)
-def create(request: Request, context: AuthContext = Depends(authorized_write)):
-    return request.app.state.conversations.create(context.user_id)
+async def create(request: Request, context: AuthContext = Depends(authorized_write)):
+    item = await asyncio.to_thread(request.app.state.conversations.create, context.user_id)
+    request.app.state.realtime.publish(context.user_id, {"type": "conversation.changed", "conversation": item.model_dump()})
+    return item
 
 
 @router.get("/{conversation_id}")
-def detail(conversation_id: str, request: Request, context: AuthContext = Depends(authenticated)):
-    result = request.app.state.conversations.detail(context.user_id, conversation_id)
-    result["running"] = conversation_id in request.app.state.runtime.active
-    return result
+async def detail(conversation_id: str, request: Request, context: AuthContext = Depends(authenticated)):
+    result = await asyncio.to_thread(request.app.state.conversations.detail, context.user_id, conversation_id)
+    return request.app.state.runtime.live_detail(conversation_id, result)
 
 
 @router.patch("/{conversation_id}")
-def rename(conversation_id: str, payload: TitleInput, request: Request, context: AuthContext = Depends(authorized_write)):
-    return request.app.state.conversations.rename(context.user_id, conversation_id, payload.title)
+async def rename(conversation_id: str, payload: TitleInput, request: Request, context: AuthContext = Depends(authorized_write)):
+    item = await asyncio.to_thread(request.app.state.conversations.rename, context.user_id, conversation_id, payload.title)
+    request.app.state.realtime.publish(context.user_id, {"type": "conversation.changed", "conversation": item.model_dump()})
+    return item
 
 
 @router.delete("/{conversation_id}")
@@ -49,4 +52,5 @@ async def delete(conversation_id: str, request: Request, background: BackgroundT
         background.add_task(attachments.delete_remote, remote_ids)
         await asyncio.to_thread(JOBS.close, thread_id)
         await runtime.checkpointer.adelete_thread(thread_id)
+        request.app.state.realtime.publish(context.user_id, {"type": "conversation.deleted", "conversation_id": conversation_id})
     return {"ok": True}

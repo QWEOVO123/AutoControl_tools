@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
@@ -7,13 +8,16 @@ from fastapi.exceptions import RequestValidationError
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from .api import attachments, auth, conversations, harness, media, runs, system
+from .api import attachments, auth, conversations, harness, media, realtime, runs, system, tool_access
 from .config import Settings
 from .database import Database
 from .security import AuthService
 from .services.attachments import AttachmentService
 from .services.conversations import ConversationService
+from .services.realtime import RealtimeHub
+from .services.reminders import ReminderService
 from .services.runtime import AgentRuntime
+from .services.tool_access import ToolAccess
 
 
 def create_app(settings: Settings | None = None, *, agent_factory=None):
@@ -30,15 +34,25 @@ def create_app(settings: Settings | None = None, *, agent_factory=None):
         app.state.auth = AuthService(database, settings)
         app.state.conversations = ConversationService(database)
         app.state.attachments = AttachmentService(database, settings.data_dir)
+        app.state.realtime = RealtimeHub()
+        app.state.reminders = ReminderService(database, app.state.realtime)
+        app.state.tool_access = ToolAccess(database, settings.mcp_servers, app.state.realtime)
         async with AsyncSqliteSaver.from_conn_string(str(settings.data_dir.resolve() / "checkpoints.sqlite3")) as saver:
             await saver.setup()
-            runtime = AgentRuntime(database, saver, settings, agent_factory, attachments=app.state.attachments)
+            runtime = AgentRuntime(
+                database, saver, settings, agent_factory, attachments=app.state.attachments,
+                realtime=app.state.realtime, reminders=app.state.reminders, tool_access=app.state.tool_access,
+            )
             runtime.recover()
             app.state.runtime = runtime
+            reminder_worker = asyncio.create_task(app.state.reminders.run())
             try:
                 yield
             finally:
+                reminder_worker.cancel()
+                await asyncio.gather(reminder_worker, return_exceptions=True)
                 await runtime.shutdown()
+                await app.state.tool_access.close()
         database.engine.dispose()
 
     app = FastAPI(title="Agent Studio API", version="1.0.0", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -66,10 +80,15 @@ def create_app(settings: Settings | None = None, *, agent_factory=None):
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
         else:
-            response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
+            socket_scheme = "wss" if request.url.scheme == "https" else "ws"
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; "
+                f"connect-src 'self' {socket_scheme}://{request.url.netloc}; frame-ancestors 'none'; "
+                "object-src 'none'; base-uri 'self'"
+            )
         return response
 
-    for router in (auth.router, conversations.router, runs.router, system.router, attachments.router, media.router, harness.router):
+    for router in (auth.router, conversations.router, runs.router, system.router, attachments.router, media.router, harness.router, realtime.router, tool_access.router):
         app.include_router(router, prefix="/api")
 
     @app.get("/{path:path}", include_in_schema=False)

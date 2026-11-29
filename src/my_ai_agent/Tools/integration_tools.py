@@ -1,4 +1,4 @@
-"""Configured MCP and LSP clients, plus the local plugin registry."""
+"""Configured language services and the local plugin registry."""
 
 import asyncio
 import importlib
@@ -9,7 +9,6 @@ import shutil
 import subprocess
 from typing import Literal
 
-import httpx
 from langchain.tools import ToolRuntime, tool
 
 from ..Agents.harness_store import thread_key
@@ -21,68 +20,6 @@ from .workspace import workspace_path
 def bounded_json(value, limit=16000):
     text = json.dumps(value, ensure_ascii=False, default=str)
     return value if len(text) <= limit else {"preview": text[:limit], "truncated": True}
-
-
-async def mcp_request(servers, server, method, **kwargs):
-    config = servers.get(server)
-    if config is None:
-        raise ValueError("未配置此 MCP 服务。")
-    try:
-        from mcp import ClientSession, StdioServerParameters
-        from mcp.types import PaginatedRequestParams
-        from mcp.client.stdio import stdio_client
-        from mcp.client.streamable_http import streamable_http_client
-    except ImportError as error:
-        raise ValueError("MCP 工具需要安装 mcp 可选依赖。") from error
-    async with asyncio.timeout(20):
-        if isinstance(config, str):
-            transport = streamable_http_client(config)
-        else:
-            if not config:
-                raise ValueError("MCP 命令不能为空。")
-            transport = stdio_client(StdioServerParameters(command=config[0], args=config[1:], cwd=str(workspace_path("."))))
-        async with transport as streams:
-            async with ClientSession(streams[0], streams[1]) as client:
-                await client.initialize()
-                if cursor := kwargs.pop("cursor", None):
-                    kwargs["params"] = PaginatedRequestParams(cursor=cursor)
-                value = await getattr(client, method)(**kwargs)
-                return bounded_json(value.model_dump(mode="json", by_alias=True))
-
-
-def mcp_tools(servers):
-    def dispatch(server, method, **kwargs):
-        try:
-            return {"ok": True, "result": asyncio.run(mcp_request(servers, server, method, **kwargs))}
-        except Exception as error:
-            return {"ok": False, "error": f"MCP 请求失败：{str(error)[:1500]}"}
-
-    @tool
-    def list_mcp_resources(server: str, cursor: str | None = None) -> dict:
-        """列出已配置 MCP 服务的资源。"""
-        return dispatch(server, "list_resources", **({"cursor": cursor} if cursor else {}))
-
-    @tool
-    def list_mcp_resource_templates(server: str, cursor: str | None = None) -> dict:
-        """列出已配置 MCP 服务支持的资源 URI 模板。"""
-        return dispatch(server, "list_resource_templates", **({"cursor": cursor} if cursor else {}))
-
-    @tool
-    def read_mcp_resource(server: str, uri: str) -> dict:
-        """读取已配置 MCP 服务发布的资源 URI。"""
-        return dispatch(server, "read_resource", uri=uri)
-
-    @tool
-    def mcp_tools_list(server: str) -> dict:
-        """列出已配置 MCP 服务的扩展工具及其参数。"""
-        return dispatch(server, "list_tools")
-
-    @tool
-    def mcp_tool_call(server: str, name: str, arguments: dict | None = None) -> dict:
-        """调用已配置 MCP 服务发布的扩展工具。"""
-        return dispatch(server, "call_tool", name=name, arguments=arguments or {})
-
-    return [list_mcp_resources, list_mcp_resource_templates, read_mcp_resource, mcp_tools_list, mcp_tool_call]
 
 
 async def run_lsp(args, root, target, source, method, parameters):
@@ -178,7 +115,7 @@ def lsp_tool(servers):
     return lsp
 
 
-def plugin_tools(store, modules, catalogs):
+def plugin_tools(store, modules):
     @tool
     @tool_errors
     def plugin_manager(action: Literal["list", "enable", "disable", "inspect"], runtime: ToolRuntime, name: str = "") -> dict:
@@ -202,36 +139,6 @@ def plugin_tools(store, modules, catalogs):
 
     @tool
     @tool_errors
-    def plugin_market(query: str = "", limit: int = 20) -> dict:
-        """按名称查询操作者配置的只读插件目录。"""
-        if not 1 <= limit <= 50 or len(query) > 160:
-            raise ValueError("插件检索参数超过限制。")
-        matches, errors = [], []
-        for url in catalogs[:5]:
-            try:
-                with httpx.stream("GET", url, timeout=5, follow_redirects=False) as response:
-                    response.raise_for_status()
-                    data = bytearray()
-                    for block in response.iter_bytes():
-                        data.extend(block)
-                        if len(data) > 500000:
-                            raise ValueError("插件目录过大。")
-                records = json.loads(data)
-                if not isinstance(records, list):
-                    raise ValueError("插件目录应为 JSON 数组。")
-                for record in records:
-                    if isinstance(record, dict) and query.casefold() in str(record.get("name", "")).casefold():
-                        matches.append({key: str(record.get(key, ""))[:400] for key in ("name", "version", "description", "url")})
-                    if len(matches) >= limit:
-                        break
-            except (ValueError, httpx.HTTPError):
-                errors.append(url)
-            if len(matches) >= limit:
-                break
-        return {"ok": True, "plugins": matches, "unavailable_catalogs": errors}
-
-    @tool
-    @tool_errors
     def plugin_call(plugin: str, name: str, arguments: dict, runtime: ToolRuntime) -> dict:
         """调用本会话已启用的可信 Python 插件工具。"""
         if plugin not in modules or store.read(thread_key(runtime), "plugin", plugin) is None:
@@ -244,4 +151,4 @@ def plugin_tools(store, modules, catalogs):
             result = asyncio.run(result)
         return {"ok": True, "result": bounded_json(result)}
 
-    return [plugin_manager, plugin_market, plugin_call]
+    return [plugin_manager, plugin_call]

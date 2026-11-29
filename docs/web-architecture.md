@@ -1,7 +1,7 @@
 # Web 工作台架构
 
 前端采用 Vue 3、TypeScript、Vite、Vue Router 和 Pinia。后端采用 FastAPI，保留原有 CLI。
-这是模块化单体：认证、会话、执行和前端组件分别演进，暂不引入微服务、Redis 或 WebSocket。
+这是模块化单体，认证、会话、执行和前端组件分别演进。HTTP 负责资源和写请求，WebSocket 负责后台事件。
 
 ```text
 Browser (Vue SPA)
@@ -20,7 +20,11 @@ Browser (Vue SPA)
 
 普通资源使用 JSON HTTP 接口，发送消息使用 `POST /api/conversations/{id}/runs`。
 该请求返回 SSE；前端通过 fetch 读取 HTTP 流，因此可以携带 Cookie、CSRF 头和 POST 请求体。
-停止任务使用独立 POST 接口，无需 WebSocket。Nginx 需关闭 SSE 缓冲。
+停止任务使用独立 POST 接口。Nginx 需关闭 SSE 缓冲。
+
+登录后的浏览器连接只读 `/api/events` WebSocket，接收账户内的通知和会话运行事件。
+定时执行、跨会话提交及其他标签页产生的消息按运行内序号同步。重新连接时从 HTTP 接口恢复通知、
+会话列表和当前对话的活动运行快照。通知的阅读和清除通过带 CSRF 校验的 HTTP 请求更新。
 
 | 事件 | 含义 |
 | --- | --- |
@@ -66,6 +70,9 @@ Agent 按需初始化，因此未配置模型也能启动服务、登录和管�
 浏览器断开 SSE 会取消 Agent 后续运行，已完成或部分回复在正常退出时保存。
 取消不能撤销已执行的文件或命令操作；运行中的同步 Shell 工具可能继续到其自身超时。
 进程异常退出时，任务下次启动被标为 interrupted；异常退出前尚未落盘的输出可能丢失。
+
+专用提醒到期后直接从 SQLite 生成通知，记录保留在账户的通知中心。定时执行由 Web 后端发起，
+在原会话运行并持久化结果。两者都能在没有浏览器连接时运行。实时广播和定时执行基于默认单进程部署。
 
 ## 扩展位置
 

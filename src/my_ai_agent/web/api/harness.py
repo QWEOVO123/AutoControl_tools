@@ -28,8 +28,6 @@ def harness_for(request, context, conversation_id):
     state = request.app.state
     with state.database.session() as session:
         state.conversations.owned(session, context.user_id, conversation_id)
-    if state.runtime.harness is None:
-        raise HTTPException(404, "工具扩展未启用。")
     return state.runtime.harness, f"{context.user_id}:{conversation_id}"
 
 

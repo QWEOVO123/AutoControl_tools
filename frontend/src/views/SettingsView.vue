@@ -6,6 +6,7 @@ import { useChat } from '../stores/chat'
 import { useAuth } from '../stores/auth'
 import { api } from '../api/client'
 import AppearanceSettings from '../components/AppearanceSettings.vue'
+import ToolAccessSettings from '../components/ToolAccessSettings.vue'
 const chat = useChat(),
   auth = useAuth(),
   router = useRouter()
@@ -97,6 +98,7 @@ async function changePassword() {
             </div>
           </dl>
         </section>
+        <ToolAccessSettings />
         <section class="settings-section">
           <div class="section-heading">
             <Wrench :size="20" />

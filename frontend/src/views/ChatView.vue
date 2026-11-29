@@ -23,6 +23,7 @@ import { useAuth } from '../stores/auth'
 import ChatMessage from '../components/ChatMessage.vue'
 import ToolCard from '../components/ToolCard.vue'
 import ToolQuestion from '../components/ToolQuestion.vue'
+import ReasoningSelector from '../components/ReasoningSelector.vue'
 import type { OutputMode, ReasoningEffort } from '../types'
 
 const chat = useChat(),
@@ -42,7 +43,7 @@ const outputMode = ref<OutputMode>('text')
 const draft = ref(''),
   error = ref(''),
   loading = ref(false),
-  inspector = ref(window.matchMedia('(min-width: 1180px)').matches),
+  inspector = ref(false),
   help = ref(false)
 const scrolling = ref<HTMLElement>(),
   composer = ref<HTMLTextAreaElement>(),
@@ -51,6 +52,9 @@ const selectedFiles = ref<File[]>([])
 const fileInput = ref<HTMLInputElement>()
 const richLayout = ref(false)
 const uploading = ref(false)
+watch(running, (active, wasActive) => {
+  if (wasActive && !active) inspector.value = false
+})
 const supportedFiles =
   '.png,.jpg,.jpeg,.gif,.webp,.pdf,.doc,.docx,.ppt,.pptx,.txt,.md,.log,.csv,.json,.yaml,.yml,.xls,.xlsx'
 const showLayoutOption = computed(() =>
@@ -359,15 +363,7 @@ function keydown(event: KeyboardEvent) {
                 <span v-if="uploading" class="upload-status" role="status">正在上传…</span>
               </div>
               <div class="composer-controls">
-                <label class="effort-picker">
-                  <span>思考强度</span>
-                  <select v-model="reasoningEffort">
-                    <option value="none">关闭</option>
-                    <option value="low">低</option>
-                    <option value="high">高</option>
-                    <option value="max">最高</option>
-                  </select>
-                </label>
+                <ReasoningSelector v-model="reasoningEffort" />
                 <span class="keyboard-hint">Enter 发送 · Shift + Enter 换行</span
                 ><button
                   v-if="running"

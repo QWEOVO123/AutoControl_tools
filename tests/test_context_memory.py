@@ -118,7 +118,8 @@ class ModelFixture:
 class ContextMemoryTests(unittest.TestCase):
     def test_web_prunes_then_compacts_and_recalls_after_restart(self):
         upstream = ModelFixture()
-        upstream.context_window = 12000
+        # This fixture includes the schemas for the Web agent's built-in tools.
+        upstream.context_window = 24500
         upstream.max_output_tokens = 1800
         with tempfile.TemporaryDirectory() as folder, patch.dict(
             "os.environ", {"DEEPSEEK_API_KEY": "offline-test-key", "DEEPSEEK_MODEL": "deepseek-flash"}
@@ -127,7 +128,7 @@ class ContextMemoryTests(unittest.TestCase):
         ):
             settings = Settings(
                 _env_file=None, data_dir=Path(folder), cookie_secure=False,
-                context_keep_tokens=3000, harness_tools_enabled=False,
+                context_keep_tokens=3000,
             )
             with TestClient(create_app(settings)) as client:
                 client.app.state.auth.set_password("tester", "temporary-testing-password", create=True)

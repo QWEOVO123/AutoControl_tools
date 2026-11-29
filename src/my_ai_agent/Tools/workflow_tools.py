@@ -51,7 +51,7 @@ def workflow_tools(catalog):
             raise ValueError("该工具未开放给程序化编排。")
         if not isinstance(arguments, dict) or "runtime" in arguments:
             raise ValueError("arguments 必须是工具参数对象。")
-        action = next((item for item in catalog() if item.name == name), None)
+        action = next((item for item in catalog(runtime) if item.name == name), None)
         if action is None or action.func is None:
             raise ValueError(f"工具 {name} 当前不可用。")
         if "runtime" in inspect.signature(action.func).parameters:

@@ -162,7 +162,6 @@
 .app-frame:not(.login-frame)
   :is(
     .composer-context,
-    .effort-picker select,
     .tool-card,
     .text-input,
     .secondary-button,
@@ -177,7 +176,6 @@
 }
 .app-frame:not(.login-frame)
   :is(
-    .effort-picker,
     .thinking,
     .reasoning-disclosure summary,
     .reasoning-text,
@@ -259,13 +257,6 @@
 .app-frame:not(.login-frame)
   :is(.markdown-content td, .markdown-content th, .tool-detail, .tool-catalog > div) {
   border-color: var(--line);
-}
-.app-frame:not(.login-frame) .tool-summary {
-  border-color: #76ae96;
-  color: #b0d4c4;
-}
-.app-frame:not(.login-frame) .tool-summary span {
-  color: var(--dim);
 }
 .app-frame:not(.login-frame) .success-text {
   color: #8beaaf;

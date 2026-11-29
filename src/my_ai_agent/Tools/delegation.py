@@ -1,10 +1,9 @@
-"""Bounded local child agents and optional CLI-backed delegation."""
+"""Bounded local child agents."""
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 import re
-import shutil
 from threading import Condition, Event
 import time
 from typing import Literal
@@ -214,21 +213,6 @@ def delegation_tools(pool):
 
     @tool
     @tool_errors
-    def subagent_oar(prompt: str, backend: Literal["codex", "claude"], runtime: ToolRuntime) -> dict:
-        """调用已安装并登录的本机 Codex 或 Claude CLI，将任务作为只读调查交给它。"""
-        path = shutil.which(backend)
-        if path is None:
-            raise ValueError(f"未找到 {backend} CLI。")
-        task = text_input(prompt)
-        if backend == "codex":
-            args = [path, "exec", "--sandbox", "read-only", "--", task]
-        else:
-            args = [path, "-p", "--tools", "Read,Glob,Grep", "--", task]
-        job = JOBS.start(thread_key(runtime), args, workspace_path("."), 300)
-        return {"ok": True, "job_id": job.id, "backend": backend}
-
-    @tool
-    @tool_errors
     def ralph(objective: str, runtime: ToolRuntime, max_rounds: int = 3) -> dict:
         """用户明确要求 Ralph 时，逐轮以新子智能体处理固定目标，最多五轮。"""
         if not 1 <= max_rounds <= 5:
@@ -248,4 +232,4 @@ def delegation_tools(pool):
                 return {"ok": marker == "COMPLETED", "status": marker.lower() or result["status"], "rounds": number, "report": report}
         return {"ok": False, "status": "round_limit", "rounds": max_rounds, "report": report}
 
-    return [subagent, subagent_fork, list_subagent_models, list_agents, send_message, wait_agent, interrupt_agent, subagent_oar, ralph]
+    return [subagent, subagent_fork, list_subagent_models, list_agents, send_message, wait_agent, interrupt_agent, ralph]

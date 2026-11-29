@@ -34,7 +34,8 @@ uv run my-ai-agent-web
 
 生产使用 [Nginx 配置示例](deploy/nginx.conf.example)，前后端同源提供 HTTPS。
 在本机 `.env` 配置 `AGENT_ALLOWED_HOSTS=["实际域名"]`、`AGENT_PUBLIC_ORIGIN=https://实际域名`
-和 `AGENT_COOKIE_SECURE=true`。Nginx 的工作是终止 HTTPS、提供静态文件并转发 `/api`，SSE 缓冲必须关闭。
+和 `AGENT_COOKIE_SECURE=true`。Nginx 负责终止 HTTPS、提供静态文件并转发 `/api`。
+聊天 SSE 需要关闭缓冲，`/api/events` 需要按配置示例转发 WebSocket Upgrade 头。
 数据默认保存在被 Git 忽略的 `.agent-data/` 中，API Key 只在后端环境中加载。
 
 详细模块说明、事件协议和运行边界见 [Web 架构文档](docs/web-architecture.md)。
@@ -68,27 +69,44 @@ uv run my-ai-agent
 输入 `exit` 退出。当前命令入口运行带工具和会话记忆的 Agent；Agent 工厂位于
 `my_ai_agent.Agents.core.init_agent`。
 
-## Harness 工具
+## 内置工具
 
-Web 的「设置与工具」会显示可调用的工具。CLI 也启用本地工具，通过
-`AGENT_HARNESS_TOOLS_ENABLED=false` 可切回基础工具组。
+Web 的「设置与工具」会显示当前账号可调用的工具。CLI 默认启用本地工具。
 
 - **文件与执行**支持 Git unified diff、原子写入、文件版本校验、本地图片、Bash 和 PowerShell、后台任务及持久终端。并行修改时，把读取返回的 `version` 作为 `expected_version` 使用。
 - **协作与历史**支持子智能体、后续消息、团队任务板、Git worktree、技能和会话追溯。从新生成的检查点可回溯到原始归档记录。子智能体控制句柄会随进程退出，已归档的对话会保留。
 - **Web 会话**支持向用户提问、计划审批、附件式交付、会话内定时任务及同一账户下的跨会话发送。定时任务由正在运行的 Web 后端执行。
-- **扩展**支持配置 MCP 和 LSP 服务、通过 Playwright 驱动浏览器、编排工具、检查运行时工具目录，以及启用操作者已安装并配置的 Python 插件。插件模块通过 `AGENT_TOOLS` 字典声明允许调用的函数，插件目录使用 JSON 数组。
+- **浏览器与编排**支持通过 Playwright 驱动会话内浏览器、编排内置工具和检查可用工具目录。
 
 可选集成安装方式如下。
 
-    uv sync --locked --extra browser --extra terminal --extra mcp
+    uv sync --locked --extra browser --extra terminal
     uv run --extra browser playwright install chromium
 
 已安装 Chrome 或 Edge 时，可用 `AGENT_BROWSER_CHANNEL=chrome` 或 `msedge`。本地网页调试需要
 `AGENT_BROWSER_ALLOW_LOCAL=true`。Windows 的持久终端使用 `terminal` 依赖，POSIX 使用系统 PTY。
-`subagent_oar` 需要已安装并认证的 Codex 或 Claude CLI。MCP、LSP 和插件的配置示例在 `.env.example`。
 
 `run_code` 通过 Python 子进程编排工具，`workflow` 接受声明式步骤。普通命令、终端和 Python 进程沿用当前应用的系统权限。
 程序化编排和浏览器按本项目的工具参数调用，工具清单可用 `cordis_inspect` 查询。
+
+### MCP 连接与高级开发工具
+
+- 在「设置与工具 → MCP 连接」输入 Streamable HTTP 的端点并点击「连接」。本地 stdio 服务由部署者在 `AGENT_MCP_SERVERS` 配置启动参数，网页按名称连接。
+- 也可以在聊天中告诉 Agent 端点或预配置名称。首次连接时，网页会弹出确认框。握手成功后，授权按账号保存，同一端点下次可以直接使用。可以在设置中移除连接以撤回授权。
+- LSP 是内置工具。配置 `AGENT_LSP_SERVERS` 后，Agent 可查询定义、引用、实现和悬停信息。
+- 「高级开发工具」默认关闭。开启后，Agent 可以使用 `AGENT_PLUGIN_MODULES` 中预装的本地插件。插件模块通过 `AGENT_TOOLS` 字典声明可调用函数。关闭后会收回插件调用权限，包括子智能体发起的调用。
+
+MCP 的 HTTP 端点使用无需额外授权头的连接。URL 不含凭据、查询参数或片段。上述授权覆盖 MCP 和高级开发工具的应用入口。Agent 的 Shell、终端和 Python 工具使用后端的系统权限。
+
+### 提醒与定时执行
+
+- “现在提醒我”以及任务完成后的“弄好后提醒我”使用 `reminder_notify`，立即发送，无需填写延迟。
+- “一分钟后提醒我取外卖”使用 `reminder_create`。后端保存提醒文案，到点通过 WebSocket 发送。右上角弹窗约 5.5 秒后收起，可在通知中心单条或批量清除。浏览器允许声音后会播放提示音，也可以在通知中心关闭声音。
+- “一分钟后在本会话执行检查”使用 `schedule_create`。到点在原会话创建标为「定时执行」的任务，打开该会话的网页会即时显示进度和回复。如果会话正在运行其他任务，到空闲后再执行。
+- 网页关闭或掉线时，后端仍会保存已送达的提醒。重新打开网页可在通知中心查看。Web 后端重启后会继续处理尚未送达的提醒。
+
+模型在工具调用之间发出的文字分别显示在「工作过程」里。任务结束后自动收起，
+最终答复留在正文中，展开可查看分段过程、思考和执行记录。
 
 ## 项目结构
 
