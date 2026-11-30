@@ -9,6 +9,7 @@ from langchain_deepseek import ChatDeepSeek
 from ..deepseek_api import ATTACHMENT_REFERENCES
 
 ReasoningEffort = Literal["none", "low", "high", "max"]
+DEFAULT_REASONING_EFFORT: ReasoningEffort = "high"
 OutputMode = Literal["text", "json"]
 
 
@@ -68,7 +69,7 @@ class AgentChatDeepSeek(ChatDeepSeek):
 
 
 def LLM_init(
-    *, check_connection: bool = True, reasoning_effort: ReasoningEffort = "none",
+    *, check_connection: bool = True, reasoning_effort: ReasoningEffort = DEFAULT_REASONING_EFFORT,
     output_mode: OutputMode = "text",
 ) -> BaseChatModel:
     load_dotenv()

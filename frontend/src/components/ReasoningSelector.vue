@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { BrainCircuit, Check, ChevronDown } from '@lucide/vue'
+import { Check, ChevronDown } from '@lucide/vue'
 import type { ReasoningEffort } from '../types'
 
 const model = defineModel<ReasoningEffort>({ required: true })
@@ -76,14 +76,14 @@ onBeforeUnmount(() => {
       aria-haspopup="listbox"
       aria-controls="reasoning-levels"
       :aria-expanded="open"
+      title="思考强度"
       @click="chooseLevel"
       @keydown.down.prevent="!open && chooseLevel()"
       @keydown.up.prevent="!open && chooseLevel()"
     >
-      <BrainCircuit :size="16" aria-hidden="true" />
-      <span>思考强度</span>
+      <span>思考</span>
       <strong>{{ levels.find((level) => level.value === model)?.label }}</strong>
-      <ChevronDown :size="14" aria-hidden="true" />
+      <ChevronDown :size="12" aria-hidden="true" />
     </button>
     <div
       v-show="open"
@@ -103,72 +103,8 @@ onBeforeUnmount(() => {
         @click="selectLevel(level.value)"
       >
         <span>{{ level.label }}</span>
-        <Check v-if="level.value === model" :size="15" aria-hidden="true" />
+        <Check v-if="level.value === model" :size="13" aria-hidden="true" />
       </button>
     </div>
   </div>
 </template>
-
-<style scoped>
-.reasoning-selector {
-  position: relative;
-  flex-shrink: 0;
-  font-size: 0.78rem;
-}
-.reasoning-trigger,
-.reasoning-options button {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--ink);
-  white-space: nowrap;
-}
-.reasoning-trigger {
-  min-height: 34px;
-  padding: 0 8px;
-  border: 1px solid #97cbb63b;
-  border-radius: 9px;
-  background: #85bfa518;
-}
-.reasoning-trigger > span {
-  color: var(--muted);
-}
-.reasoning-trigger strong,
-.reasoning-trigger > svg:first-child,
-.reasoning-options button[aria-selected='true'] {
-  color: var(--accent);
-}
-.reasoning-trigger[aria-expanded='true'] > svg:last-child {
-  transform: rotate(180deg);
-}
-.reasoning-options {
-  position: absolute;
-  z-index: 30;
-  inset-inline-end: 0;
-  inset-block-end: calc(100% + 8px);
-  width: 140px;
-  padding: 5px;
-  border: 1px solid #a0d0bb55;
-  border-radius: 12px;
-  background: #172a2bdc;
-  box-shadow: 0 10px 32px #0008;
-  backdrop-filter: blur(16px) saturate(1.3);
-}
-.reasoning-options button {
-  justify-content: space-between;
-  width: 100%;
-  min-height: 34px;
-  padding: 5px 10px;
-  border-radius: 7px;
-}
-.reasoning-trigger:hover,
-.reasoning-options button:hover,
-.reasoning-options button:focus-visible,
-.reasoning-options button[aria-selected='true'] {
-  background-color: #99d6b329;
-}
-.reasoning-options button:focus-visible {
-  outline: 1px solid var(--accent);
-  outline-offset: -1px;
-}
-</style>

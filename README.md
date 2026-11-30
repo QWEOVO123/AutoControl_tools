@@ -39,13 +39,14 @@ uv run my-ai-agent-web
 数据默认保存在被 Git 忽略的 `.agent-data/` 中，API Key 只在后端环境中加载。
 
 详细模块说明、事件协议和运行边界见 [Web 架构文档](docs/web-architecture.md)。
-Web 账户可执行本机工具，只向受信任的操作者开放；目前未提供系统沙箱或管理员提权。
+Web 账户可执行本机工具。普通启动时工具继承后端系统权限。可选的提权启动器提供独立的网页审批。
 
 Web 输入框可以添加附件或直接粘贴截图，支持 `deepseek-flash`。每条消息最多 4 个文件，每个最多 12 MiB。
 附件在发送后上传至 DeepSeek，保留在所属会话中，便于继续追问。文件引用接近过期时会用本地副本续期。
-输入框的花括号按钮可启用 JSON 输出。回答下方显示上游提供的 Token 用量和缓存命中，也可以请求朗读。
-「文字与语音识别」支持图片或文档 OCR，以及 PCM WAV / Ogg Opus 文件转写。
-「设置与工具 → 背景与外观」支持自选背景图和恢复默认，图片保存在当前浏览器。
+输入框的 JSON 按钮可以要求结构化输出。回答下方显示上游提供的 Token 用量和缓存命中，也可以请求朗读。
+思考强度默认是「高」。新建子智能体或发送后续任务时，子智能体沿用主智能体当前轮次的档位。
+「识别」支持图片或文档 OCR，以及 PCM WAV / Ogg Opus 文件转写。
+「设置与工具 → 外观」支持浅色 / 深色主题、自选背景图和恢复默认，背景图保存在当前浏览器。
 
 Web 和 CLI 都支持长会话。接近输入预算时，Agent 先缩短较早的工具输出，仍超预算时把旧历史整理成摘要检查点。
 模型可以用 `context_search` 在当前会话按关键词找检查点、消息或日志，再用 `context_read` 按记录 ID 分页回读。
@@ -88,6 +89,31 @@ Web 的「设置与工具」会显示当前账号可调用的工具。CLI 默认
 
 `run_code` 通过 Python 子进程编排工具，`workflow` 接受声明式步骤。普通命令、终端和 Python 进程沿用当前应用的系统权限。
 程序化编排和浏览器按本项目的工具参数调用，工具清单可用 `cordis_inspect` 查询。
+
+### 管理员权限
+
+用 `python -I -m my_ai_agent.elevation.launcher` 启动网页工作台和审批助手。Agent 用 `elevated_tool_request` 申请一次目录查询、文件读写、Shell、Python 或固定步骤的工作流。网页提示会打开独立审批页，展示本次实际参数。审批有效两分钟，每次只能执行一次。执行结果随后回到对话。
+提交时设置 `background=true` 可先取得任务 ID，再用 `elevated_job_output` 查询状态和结果。
+
+部署时生成独立的长随机审批密钥，只把 SHA-256 的十六进制摘要写入 `--approval-key-hash-file` 指定的文件。原始密钥由管理员保管，在独立审批页输入。可用下面的命令从终端安全输入密钥并得到摘要。
+
+    python -c "from getpass import getpass; from hashlib import sha256; print(sha256(getpass().encode()).hexdigest())"
+
+**Windows** 从普通桌面启动，不需要新建 Windows 账户。审批地址默认是 `http://localhost:8765`，独立于工作台的 `http://127.0.0.1:8000`。批准后，Windows 用 `runas` 启动一次性助手并按系统策略显示 UAC。启动提权助手前会检查 Python 环境与包的安装权限。请使用管理员维护的安装目录和非 editable 安装。
+
+    python -I -m my_ai_agent.elevation.launcher --approval-key-hash-file C:\path\to\approval.sha256
+
+Windows 两个进程沿用同一个登录账号，操作系统授权由 UAC 提供。当前 Windows 启动器使用普通令牌启动。
+
+**Linux 无界面服务器** 从 root 控制的 Python 安装启动，例如 `/opt/my-ai-agent/venv`。预先创建无 sudo 权限的专用普通账号并授予其工作目录和 Web 数据目录的读写权限。审批密钥摘要和 Unix socket 的父目录由 root 管理，摘要文件只允许 root 读写。通过独立的 HTTPS 域名代理 socket 的 `/approve/` 路由。
+
+    nohup /opt/my-ai-agent/venv/bin/python -I -m my_ai_agent.elevation.launcher \
+        --worker-user agent-worker --workspace /srv/agent-workspace \
+        --approval-key-hash-file /etc/my-ai-agent/approval.sha256 \
+        --approval-socket /run/my-ai-agent/approval.sock \
+        --approval-url https://approve.example.com > /var/log/my-ai-agent.log 2>&1 &
+
+Linux 工具进程以专用账号运行，并清除附加组和 capabilities，启用 `no_new_privs`。提权文件操作使用绝对路径，验证文件版本和路径所有权。审批任意 Shell 或 Python 内容会以管理员权限执行该内容，命令中引用的脚本和依赖也应来自受信任位置。
 
 ### MCP 连接与高级开发工具
 

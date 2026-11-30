@@ -62,7 +62,7 @@ async function decide(approve: boolean) {
         }}
       </p>
       <code class="mcp-approval-target">{{ current.target }}</code>
-      <p>授权后，此账号可调用该服务的工具，直到你在设置中移除连接。</p>
+      <p>授权后，此账号可以调用该服务的工具，直到你在设置里移除连接。</p>
       <div v-if="error" class="error-banner" role="alert">{{ error }}</div>
       <div class="dialog-actions">
         <button v-if="error" class="secondary-button" type="button" @click="dismissError">
@@ -86,11 +86,3 @@ async function decide(approve: boolean) {
     </template>
   </dialog>
 </template>
-
-<style scoped>
-.mcp-approval-target {
-  display: block;
-  margin: 0.75rem 0;
-  overflow-wrap: anywhere;
-}
-</style>

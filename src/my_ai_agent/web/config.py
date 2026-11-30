@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     mcp_servers: dict[str, str | list[str]] = Field(default_factory=dict)
     lsp_servers: dict[str, list[str]] = Field(default_factory=dict)
     plugin_modules: dict[str, str] = Field(default_factory=dict)
+    elevation_broker: str | None = None
+    elevation_socket: str | None = None
+    elevation_origin: str | None = None
+    elevation_worker_key: SecretStr | None = None
 
     @property
     def database_url(self) -> str:

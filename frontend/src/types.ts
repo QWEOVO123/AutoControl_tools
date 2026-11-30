@@ -19,6 +19,7 @@ export interface ToolTrace {
   finished_at?: number
 }
 export type ReasoningEffort = 'none' | 'low' | 'high' | 'max'
+export const DEFAULT_REASONING_EFFORT: ReasoningEffort = 'high'
 export type OutputMode = 'text' | 'json'
 
 export interface Attachment {
@@ -99,6 +100,7 @@ export interface ToolAccessSnapshot {
   advanced_enabled: boolean
   configured_servers: string[]
   pending: McpApproval[]
+  elevation_requests: { id: string; tool: string; reason: string; approval_url: string }[]
   connections: {
     id: string
     name: string

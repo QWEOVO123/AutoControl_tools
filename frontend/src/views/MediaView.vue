@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { AudioLines, Copy, FileText, LoaderCircle, ScanText } from '@lucide/vue'
+import { LoaderCircle } from '@lucide/vue'
 import { api } from '../api/client'
 import { useAuth } from '../stores/auth'
 
@@ -94,14 +94,14 @@ onBeforeUnmount(() => controller?.abort())
 <template>
   <div class="settings-page">
     <header class="page-header">
-      <div class="header-breadcrumb">
-        <span>工作空间</span><span class="breadcrumb-slash">/</span><strong>识别工具</strong>
-      </div>
+      <div class="header-breadcrumb"><strong>识别</strong></div>
     </header>
     <div class="settings-scroll">
       <div class="settings-content">
-        <h1>文字与语音识别</h1>
-        <p class="settings-intro">从截图、扫描件或音频中提取可复制的文字。</p>
+        <div class="settings-title">
+          <h1>识别</h1>
+          <p class="settings-intro">从截图、扫描件或音频中取出可以复制的文字。</p>
+        </div>
         <section class="settings-section media-panel">
           <div class="media-modes" aria-label="识别类型">
             <button
@@ -111,7 +111,7 @@ onBeforeUnmount(() => controller?.abort())
               :disabled="busy"
               @click="reset('ocr')"
             >
-              <ScanText :size="17" /> 文字识别
+              文字识别
             </button>
             <button
               class="secondary-button"
@@ -120,20 +120,31 @@ onBeforeUnmount(() => controller?.abort())
               :disabled="busy"
               @click="reset('transcribe')"
             >
-              <AudioLines :size="17" /> 语音转写
+              语音转写
             </button>
           </div>
           <form class="media-form" @submit.prevent="run">
             <label for="media-file">{{ mode === 'ocr' ? '图片或文档' : '音频文件' }}</label>
-            <input
-              id="media-file"
-              ref="picker"
-              class="text-input"
-              type="file"
-              :accept="accept"
-              :disabled="busy"
-              @change="choose"
-            />
+            <div class="file-pick">
+              <input
+                id="media-file"
+                ref="picker"
+                hidden
+                type="file"
+                :accept="accept"
+                :disabled="busy"
+                @change="choose"
+              />
+              <button
+                type="button"
+                class="secondary-button"
+                :disabled="busy"
+                @click="picker?.click()"
+              >
+                选择文件
+              </button>
+              <span class="file-pick-name">{{ file?.name ?? '未选择文件' }}</span>
+            </div>
             <p>
               {{
                 mode === 'ocr'
@@ -142,12 +153,11 @@ onBeforeUnmount(() => controller?.abort())
               }}
             </p>
             <label v-if="mode === 'ocr'" class="layout-option">
-              <input v-model="layout" type="checkbox" :disabled="busy" /> 按页识别版面与文字
+              <input v-model="layout" type="checkbox" :disabled="busy" />按页识别版面与文字
             </label>
             <div class="media-actions">
               <button class="primary-button" :disabled="!file || busy">
-                <LoaderCircle v-if="busy" class="spin" :size="17" />
-                <FileText v-else :size="17" />
+                <LoaderCircle v-if="busy" class="spin" :size="14" />
                 {{ busy ? '正在处理…' : mode === 'ocr' ? '提取文字' : '开始转写' }}
               </button>
               <button
@@ -159,7 +169,7 @@ onBeforeUnmount(() => controller?.abort())
                 取消等待
               </button>
             </div>
-            <p>所选文件将发送给 DeepSeek 处理。</p>
+            <p>所选文件会发送给 DeepSeek 处理。</p>
           </form>
           <div v-if="error" class="error-banner" role="alert">{{ error }}</div>
         </section>
@@ -169,13 +179,14 @@ onBeforeUnmount(() => controller?.abort())
         >
           <div class="media-result-heading">
             <h2>识别结果</h2>
-            <button class="secondary-button" :disabled="!result" @click="copy">
-              <Copy :size="15" /> 复制结果
-            </button>
+            <button class="secondary-button" :disabled="!result" @click="copy">复制</button>
           </div>
-          <p v-if="copyStatus" role="status">{{ copyStatus }}</p>
+          <p v-if="copyStatus" class="muted">{{ copyStatus }}</p>
           <div v-for="page in pages" :key="page.index" class="media-page">
-            <h3>第 {{ page.index + 1 }} 页 <span v-if="page.truncated">· 本页输出已截断</span></h3>
+            <h3>
+              第 {{ page.index + 1 }} 页
+              <span v-if="page.truncated">· 本页输出已截断</span>
+            </h3>
             <pre>{{ page.text || '本页没有识别到文字。' }}</pre>
           </div>
           <pre v-if="transcript !== undefined">{{ transcript || '没有识别到语音。' }}</pre>

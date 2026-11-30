@@ -29,7 +29,8 @@ ADVANCED_TOOLS = {"plugin_manager", "plugin_call"}
 MCP_ACTIONS = {"mcp_connections", "mcp_list", "mcp_read_resource", "mcp_call"}
 PRIMARY_TOOLS = {
     "subagent", "subagent_fork", "ralph", "session_send_message", "schedule_create", "schedule_edit",
-    "reminder_notify", "reminder_create", "reminder_cancel", "mcp_connect", *MCP_ACTIONS,
+    "reminder_notify", "reminder_create", "reminder_cancel", "mcp_connect",
+    "elevated_tool_request", "elevated_job_output", *MCP_ACTIONS,
 }
 
 
@@ -80,7 +81,7 @@ class ToolWorkspace(AgentMiddleware):
 
 
 class Harness:
-    def __init__(self, database, settings, archive, *, web=False, dispatch=None, model_catalog=None, reminders=None, tool_access=None):
+    def __init__(self, database, settings, archive, *, web=False, dispatch=None, model_catalog=None, reminders=None, tool_access=None, elevation=None):
         self.settings = settings
         self.archive = archive
         self.model_catalog = model_catalog
@@ -105,6 +106,7 @@ class Harness:
             lsp_tool(settings.lsp_servers),
             *(mcp_tools(tool_access) if tool_access else ()),
             *(plugin_tools(self.store, settings.plugin_modules) if tool_access else ()),
+            *(elevation.tools() if elevation else ()),
             *workflow_tools(self.catalog),
             self.inspect_tool(),
         ]
@@ -128,10 +130,10 @@ class Harness:
     def catalog(self, runtime):
         return self.available_tools(thread_key(runtime), [*self.base_tools, *self.tools])
 
-    def _child(self, effort):
+    def _child(self, effort, checkpointer):
         from .core import init_agent
         return init_agent(
-            probe=False, reasoning_effort=effort, archive=self.archive, harness=self,
+            probe=False, reasoning_effort=effort, checkpointer=checkpointer, archive=self.archive, harness=self,
             context_token_budget=self.settings.context_token_budget, context_keep_tokens=self.settings.context_keep_tokens,
             model_catalog=self.model_catalog, delegated=True,
         )
@@ -139,7 +141,7 @@ class Harness:
     def inspect_tool(self):
         @tool
         def cordis_inspect(runtime: ToolRuntime, tool_name: str | None = None) -> dict:
-            """只读检查本项目实际注册的工具及其面向模型的参数。"""
+            """列出当前会话可用的工具。指定 tool_name 时返回该工具的说明和参数定义。"""
             items = self.catalog(runtime)
             if tool_name is None:
                 return {"ok": True, "tools": [item.name for item in items]}

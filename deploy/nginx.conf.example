@@ -5,6 +5,26 @@ server {
     return 301 https://$host$request_uri;
 }
 
+# Optional Linux elevation approval origin. The workbench origin and this
+# approval origin must use different hostnames. Proxy only the browser pages.
+# upstream agent_approval {
+#     server unix:/run/my-ai-agent/approval.sock;
+# }
+#
+# server {
+#     listen 443 ssl;
+#     server_name approve.example.com;
+#     ssl_certificate /etc/letsencrypt/live/approve.example.com/fullchain.pem;
+#     ssl_certificate_key /etc/letsencrypt/live/approve.example.com/privkey.pem;
+#     location /approve/ {
+#         client_max_body_size 16k;
+#         proxy_set_header Host $host;
+#         proxy_read_timeout 150s;
+#         proxy_pass http://agent_approval;
+#     }
+#     location / { return 404; }
+# }
+
 server {
     listen 443 ssl;
     server_name agent.example.com;

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { LockKeyhole, TerminalSquare, FolderSearch, ShieldCheck, Eye, EyeOff } from '@lucide/vue'
+import { Eye, EyeOff } from '@lucide/vue'
 import { useAuth } from '../stores/auth'
 const auth = useAuth(),
   router = useRouter()
@@ -30,48 +30,42 @@ async function submit() {
   <div class="login-page">
     <section class="login-story">
       <div class="brand">
-        <span class="brand-mark"><i /><i /><i /><i /></span
-        ><span>Agent Studio<small>LOCAL WORKSPACE</small></span>
+        <span class="brand-mark"><i /><i /><i /><i /></span>
+        <span>
+          <span class="brand-name">Agent Studio</span>
+          <span class="brand-note">本地工作台</span>
+        </span>
       </div>
-      <div class="login-story-content">
-        <span class="eyebrow light">YOUR MACHINE. YOUR WORKSPACE.</span>
-        <h1>让想法，<br />在本地发生。</h1>
-        <p>从一次对话开始，把检索、编码与执行<br class="desktop-only" />串成清晰可追踪的工作流。</p>
-        <div class="login-feature">
-          <FolderSearch :size="19" /><span>读懂项目，找到关键上下文</span>
-        </div>
-        <div class="login-feature">
-          <TerminalSquare :size="19" /><span>调用工具，让下一步真正执行</span>
-        </div>
-        <div class="login-feature">
-          <ShieldCheck :size="19" /><span>账户保护，掌握工作台访问权</span>
-        </div>
+      <div class="login-story-body">
+        <span class="eyebrow">本机运行</span>
+        <h1>读文件、跑命令、查资料，<br />都在这台电脑上。</h1>
+        <p class="login-story-copy">会话记录、工具输出和附件都留在本地目录，不上传到别处。</p>
+        <ul class="login-facts">
+          <li><i />仅监听 127.0.0.1</li>
+          <li><i />单账户，没有默认密码</li>
+          <li><i />工具调用可以逐条追溯</li>
+        </ul>
       </div>
-      <div class="login-story-footer"><span class="tiny-square" /> BUILT FOR FOCUSED WORK</div>
-      <div class="login-grid" aria-hidden="true">
-        <div />
-        <div />
-        <div />
-      </div>
+      <div class="login-foot">AGENT STUDIO · 本地工作空间</div>
     </section>
     <section class="login-form-side">
       <div class="login-form-wrap">
-        <span class="login-lock"><LockKeyhole :size="22" /></span
-        ><span class="eyebrow">WELCOME BACK</span>
-        <h2>登录你的工作台</h2>
-        <p class="login-description">输入账户信息，继续你的本地工作。</p>
+        <span class="eyebrow">登录</span>
+        <h2>使用你的账户</h2>
+        <p class="login-description">账户在本机创建，数据也保存在本机。</p>
         <form @submit.prevent="submit">
-          <label for="username">账户</label
-          ><input
+          <label for="username">账户</label>
+          <input
             id="username"
             v-model="username"
             class="text-input"
             autocomplete="username"
-            placeholder="输入账户名称"
+            placeholder="账户名称"
             maxlength="32"
             required
             autofocus
-          /><label for="password">密码</label>
+          />
+          <label for="password">密码</label>
           <div class="password-input">
             <input
               id="password"
@@ -79,16 +73,17 @@ async function submit() {
               :type="visible ? 'text' : 'password'"
               class="text-input"
               autocomplete="current-password"
-              placeholder="输入登录密码"
+              placeholder="登录密码"
               maxlength="128"
               required
-            /><button
+            />
+            <button
               type="button"
               class="icon-button"
               :aria-label="visible ? '隐藏密码' : '显示密码'"
               @click="visible = !visible"
             >
-              <EyeOff v-if="visible" :size="18" /><Eye v-else :size="18" />
+              <EyeOff v-if="visible" :size="15" /><Eye v-else :size="15" />
             </button>
           </div>
           <div v-if="error" class="error-banner" role="alert">{{ error }}</div>
@@ -96,11 +91,8 @@ async function submit() {
             {{ busy ? '正在验证…' : '进入工作台' }}
           </button>
         </form>
-        <div class="login-note">
-          <ShieldCheck :size="16" /><span>此工作台仅向已创建的账户开放。</span>
-        </div>
+        <div class="login-note">账户由本机命令 <code>my-ai-agent-user create</code> 创建。</div>
       </div>
-      <footer>Agent Studio <span>本地 Agent 工作空间</span></footer>
     </section>
   </div>
 </template>

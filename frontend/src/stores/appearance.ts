@@ -2,6 +2,8 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
 const KEY = 'agent-studio.background.v1'
+const THEME_KEY = 'agent-studio.theme'
+
 function savedBackground() {
   try {
     const saved = localStorage.getItem(KEY)
@@ -11,8 +13,35 @@ function savedBackground() {
   }
 }
 
+function savedTheme(): 'light' | 'dark' {
+  try {
+    return localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light'
+  } catch {
+    return 'light'
+  }
+}
+
 export const useAppearance = defineStore('appearance', () => {
   const background = ref(savedBackground())
+  const theme = ref<'light' | 'dark'>(savedTheme())
+
+  function paint() {
+    document.documentElement.dataset.theme = theme.value
+  }
+
+  function setTheme(next: 'light' | 'dark') {
+    theme.value = next
+    paint()
+    try {
+      localStorage.setItem(THEME_KEY, next)
+    } catch {
+      // The session keeps the chosen theme when storage is unavailable.
+    }
+  }
+
+  function toggleTheme() {
+    setTheme(theme.value === 'dark' ? 'light' : 'dark')
+  }
 
   async function setBackground(file: File) {
     if (
@@ -29,7 +58,7 @@ export const useAppearance = defineStore('appearance', () => {
       canvas.height = Math.max(1, Math.round(image.height * scale))
       const context = canvas.getContext('2d')
       if (!context) throw new Error('当前浏览器无法处理背景图片。')
-      context.fillStyle = '#102022'
+      context.fillStyle = '#f4f1e8'
       context.fillRect(0, 0, canvas.width, canvas.height)
       context.drawImage(image, 0, 0, canvas.width, canvas.height)
       const data = canvas.toDataURL('image/jpeg', 0.8)
@@ -49,5 +78,5 @@ export const useAppearance = defineStore('appearance', () => {
     background.value = ''
   }
 
-  return { background, setBackground, reset }
+  return { background, theme, setTheme, toggleTheme, setBackground, reset }
 })

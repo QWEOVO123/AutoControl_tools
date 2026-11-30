@@ -20,8 +20,8 @@ onMounted(() => modal.value?.showModal())
       <p>
         {{
           action === 'rename'
-            ? '给这段工作一个容易找到的名字。'
-            : '会话记录和对应的 Agent 记忆将被永久删除。'
+            ? '给这段对话一个更容易找到的名字。'
+            : '会话记录和对应的 Agent 记忆会被永久删除，无法恢复。'
         }}
       </p>
       <input
@@ -36,12 +36,13 @@ onMounted(() => modal.value?.showModal())
       <div v-if="error" class="error-banner" role="alert">{{ error }}</div>
       <div class="dialog-actions">
         <button type="button" class="secondary-button" :disabled="pending" @click="emit('close')">
-          取消</button
-        ><button
+          取消
+        </button>
+        <button
           :class="action === 'delete' ? 'danger-button' : 'primary-button'"
           :disabled="pending || !title.trim()"
         >
-          {{ pending ? '处理中…' : action === 'rename' ? '保存' : '确认删除' }}
+          {{ pending ? '处理中…' : action === 'rename' ? '保存' : '删除' }}
         </button>
       </div>
     </form>

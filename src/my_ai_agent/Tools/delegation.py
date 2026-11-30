@@ -6,13 +6,14 @@ from pathlib import Path
 import re
 from threading import Condition, Event
 import time
-from typing import Literal
 from uuid import uuid4
 
 from langchain.tools import ToolRuntime, tool
 from langchain_core.messages import AIMessage, HumanMessage
+from langgraph.checkpoint.memory import InMemorySaver
 
 from ..Agents.harness_store import root_key, thread_key
+from ..LLM_init.deepseek_init import DEFAULT_REASONING_EFFORT, ReasoningEffort
 from ..redaction import redact_secrets
 from ._common import tool_errors
 from .jobs import JOBS, validate_seconds
@@ -26,10 +27,11 @@ class Child:
     owner: str
     name: str
     cwd: Path
-    effort: str
+    effort: ReasoningEffort
     status: str = "running"
     result: str = ""
     agent: object | None = None
+    checkpointer: InMemorySaver = field(default_factory=InMemorySaver)
     cancel: Event = field(default_factory=Event)
 
     @property
@@ -37,7 +39,10 @@ class Child:
         return f"{self.owner}:agent-{self.id}"
 
     def summary(self):
-        return {"id": self.id, "name": self.name, "status": self.status, "result": self.result}
+        return {
+            "id": self.id, "name": self.name, "status": self.status,
+            "result": self.result, "reasoning_effort": self.effort,
+        }
 
 
 class Delegation:
@@ -77,7 +82,7 @@ class Delegation:
         try:
             if not child.cancel.is_set():
                 if child.agent is None:
-                    child.agent = self.factory(child.effort)
+                    child.agent = self.factory(child.effort, child.checkpointer)
                 chunks = child.agent.stream(
                     {"messages": messages}, {"configurable": {"thread_id": child.thread}, "recursion_limit": 50},
                     stream_mode="values",
@@ -107,7 +112,7 @@ class Delegation:
             raise ValueError("当前主会话找不到该子智能体。")
         return child
 
-    def send(self, owner, child_id, message):
+    def send(self, owner, child_id, message, effort):
         prompt = HumanMessage(content=text_input(message))
         with self.condition:
             child = self._get(owner, child_id)
@@ -115,6 +120,9 @@ class Delegation:
                 raise ValueError("子智能体当前仍在执行。请通过 wait_agent 等待完成后发送后续任务。")
             if self.closed or sum(item.status == "running" for item in self.children.values()) >= 8:
                 raise ValueError("子智能体忙，请稍后发送。")
+            if child.effort != effort:
+                child.effort = effort
+                child.agent = None
             child.status, child.result = "running", ""
             child.cancel.clear()
             self.executor.submit(self._run, child, [prompt])
@@ -167,26 +175,33 @@ def seed_messages(messages):
     return list(reversed(seed))
 
 
+def current_effort(runtime: ToolRuntime) -> ReasoningEffort:
+    return runtime.config.get("configurable", {}).get("reasoning_effort", DEFAULT_REASONING_EFFORT)
+
+
 def delegation_tools(pool):
     @tool
     @tool_errors
-    def subagent(prompt: str, runtime: ToolRuntime, name: str = "", reasoning_effort: Literal["none", "low", "high", "max"] = "none") -> dict:
-        """启动独立子智能体处理子任务，立即返回 ID。并行任务应负责不同文件或不同 worktree。"""
-        return {"ok": True, **pool.start(thread_key(runtime), prompt, name, reasoning_effort)}
+    def subagent(prompt: str, runtime: ToolRuntime, name: str = "") -> dict:
+        """启动使用主智能体当前思考档位的子智能体，立即返回 ID。并行任务应负责不同文件或不同 worktree。"""
+        return {"ok": True, **pool.start(thread_key(runtime), prompt, name, current_effort(runtime))}
 
     @tool
     @tool_errors
-    def subagent_fork(prompt: str, runtime: ToolRuntime, name: str = "", reasoning_effort: Literal["none", "low", "high", "max"] = "none") -> dict:
-        """带着当前会话最近的文字上下文启动子智能体。"""
+    def subagent_fork(prompt: str, runtime: ToolRuntime, name: str = "") -> dict:
+        """带着当前会话最近的文字上下文启动子智能体，沿用主智能体当前思考档位。"""
         return {"ok": True, **pool.start(
-            thread_key(runtime), prompt, name, reasoning_effort, seed_messages(runtime.state.get("messages", [])),
+            thread_key(runtime), prompt, name, current_effort(runtime), seed_messages(runtime.state.get("messages", [])),
         )}
 
     @tool
-    def list_subagent_models() -> dict:
-        """列出子智能体使用的当前配置模型和可选思考档位。"""
+    def list_subagent_models(runtime: ToolRuntime) -> dict:
+        """列出子智能体使用的模型及其从主智能体继承的当前思考档位。"""
         import os
-        return {"ok": True, "models": [os.getenv("DEEPSEEK_MODEL", "deepseek-flash")], "reasoning_efforts": ["none", "low", "high", "max"]}
+        return {
+            "ok": True, "models": [os.getenv("DEEPSEEK_MODEL", "deepseek-flash")],
+            "reasoning_effort": current_effort(runtime),
+        }
 
     @tool
     def list_agents(runtime: ToolRuntime) -> dict:
@@ -196,8 +211,8 @@ def delegation_tools(pool):
     @tool
     @tool_errors
     def send_message(agent_id: str, message: str, runtime: ToolRuntime) -> dict:
-        """给已完成的子智能体发送后续任务，沿用其当前会话。"""
-        return {"ok": True, **pool.send(thread_key(runtime), agent_id, message)}
+        """给已完成的子智能体发送后续任务，保留其会话并使用主智能体当前思考档位。"""
+        return {"ok": True, **pool.send(thread_key(runtime), agent_id, message, current_effort(runtime))}
 
     @tool
     @tool_errors
@@ -218,10 +233,11 @@ def delegation_tools(pool):
         if not 1 <= max_rounds <= 5:
             raise ValueError("轮数须为 1–5。")
         owner = thread_key(runtime)
+        effort = current_effort(runtime)
         report = ""
         started = time.monotonic()
         for number in range(1, max_rounds + 1):
-            child = pool.start(owner, f"目标：{text_input(objective, 5000)}\n上轮摘要：{report[-2000:]}\n最后一行标为 COMPLETED、BLOCKED 或 CONTINUE。", "", "none")
+            child = pool.start(owner, f"目标：{text_input(objective, 5000)}\n上轮摘要：{report[-2000:]}\n最后一行标为 COMPLETED、BLOCKED 或 CONTINUE。", "", effort)
             result = pool.wait(owner, child["id"], max(0, 240 - (time.monotonic() - started)))
             report = result["result"]
             if result["status"] == "running":

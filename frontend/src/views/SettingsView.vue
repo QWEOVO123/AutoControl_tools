@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ShieldCheck, Wrench, Server, KeyRound } from '@lucide/vue'
 import { useChat } from '../stores/chat'
 import { useAuth } from '../stores/auth'
 import { api } from '../api/client'
@@ -57,19 +56,19 @@ async function changePassword() {
 <template>
   <div class="settings-page">
     <header class="page-header">
-      <div class="header-breadcrumb">
-        <span>工作空间</span><span class="breadcrumb-slash">/</span><strong>设置与工具</strong>
-      </div>
+      <div class="header-breadcrumb"><strong>设置与工具</strong></div>
     </header>
     <div class="settings-scroll">
       <div class="settings-content">
-        <h1>工作台设置</h1>
-        <p class="settings-intro">运行环境、界面外观和账户。</p>
+        <div class="settings-title">
+          <h1>设置</h1>
+          <p class="settings-intro">外观、运行环境、工具权限和账户。</p>
+        </div>
         <div v-if="error" class="error-banner" role="alert">{{ error }}</div>
         <AppearanceSettings />
         <section class="settings-section">
           <div class="section-heading">
-            <Server :size="20" />
+            <span class="section-index">02</span>
             <div>
               <h2>运行环境</h2>
               <p>当前连接的后端与工作目录</p>
@@ -101,12 +100,12 @@ async function changePassword() {
         <ToolAccessSettings />
         <section class="settings-section">
           <div class="section-heading">
-            <Wrench :size="20" />
+            <span class="section-index">05</span>
             <div>
               <h2>
-                可用工具 <span class="count-badge">{{ chat.system?.tools.length ?? 0 }}</span>
+                可用工具<span class="count-badge">{{ chat.system?.tools.length ?? 0 }}</span>
               </h2>
-              <p>按需调用，执行记录会显示在对话侧栏</p>
+              <p>对话中按需调用，过程记录在右侧面板</p>
             </div>
           </div>
           <div class="tool-catalog">
@@ -116,21 +115,26 @@ async function changePassword() {
             </div>
           </div>
           <div class="permission-note">
-            <ShieldCheck :size="17" />
-            <p>工具以当前后端用户的权限运行。管理员提权尚未启用。</p>
+            <p>
+              {{
+                chat.system?.elevation_enabled
+                  ? '普通工具使用普通权限。提权调用需在独立网页批准。'
+                  : '工具以当前后端用户的权限运行，管理员提权尚未启用。'
+              }}
+            </p>
           </div>
         </section>
         <section class="settings-section">
           <div class="section-heading">
-            <KeyRound :size="20" />
+            <span class="section-index">06</span>
             <div>
               <h2>账户安全</h2>
               <p>修改密码后，所有登录会话都会失效</p>
             </div>
           </div>
           <form class="password-form" @submit.prevent="changePassword">
-            <label for="current-password">当前密码</label
-            ><input
+            <label for="current-password">当前密码</label>
+            <input
               id="current-password"
               v-model="current"
               type="password"
@@ -138,8 +142,9 @@ async function changePassword() {
               autocomplete="current-password"
               maxlength="128"
               required
-            /><label for="new-password">新密码</label
-            ><input
+            />
+            <label for="new-password">新密码</label>
+            <input
               id="new-password"
               v-model="replacement"
               type="password"
@@ -149,8 +154,9 @@ async function changePassword() {
               maxlength="128"
               placeholder="至少 12 个字符"
               required
-            /><label for="confirm-password">确认新密码</label
-            ><input
+            />
+            <label for="confirm-password">确认新密码</label>
+            <input
               id="confirm-password"
               v-model="confirmation"
               type="password"
@@ -159,7 +165,8 @@ async function changePassword() {
               minlength="12"
               maxlength="128"
               required
-            /><button class="primary-button" :disabled="busy || !!chat.streamingId">
+            />
+            <button class="primary-button" :disabled="busy || !!chat.streamingId">
               {{ busy ? '正在更新…' : '更新密码并重新登录' }}
             </button>
           </form>

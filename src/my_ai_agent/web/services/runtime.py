@@ -14,7 +14,7 @@ from ...Agents.context import COMPACTION_TAG
 from ...Agents.context_archive import ContextArchive, describe_message
 from ...Agents.core import init_agent
 from ...Agents.harness import Harness
-from ...LLM_init.deepseek_init import OutputMode, ReasoningEffort
+from ...LLM_init.deepseek_init import DEFAULT_REASONING_EFFORT, OutputMode, ReasoningEffort
 from ...LLM_init.model_catalog import DeepSeekModelCatalog
 from ...Tools.jobs import JOBS
 from ...deepseek_api import ATTACHMENT_REFERENCES, DeepSeekError
@@ -42,7 +42,7 @@ def sse(event):
 
 
 class AgentRuntime:
-    def __init__(self, database, checkpointer, settings, agent_factory=None, *, attachments=None, realtime=None, reminders=None, tool_access=None):
+    def __init__(self, database, checkpointer, settings, agent_factory=None, *, attachments=None, realtime=None, reminders=None, tool_access=None, elevation=None):
         self.database = database
         self.checkpointer = checkpointer
         self.settings = settings
@@ -53,7 +53,7 @@ class AgentRuntime:
         self.model_catalog = DeepSeekModelCatalog()
         self.harness = Harness(
             database, settings, self.archive, web=True, dispatch=self.dispatch,
-            model_catalog=self.model_catalog, reminders=reminders, tool_access=tool_access,
+            model_catalog=self.model_catalog, reminders=reminders, tool_access=tool_access, elevation=elevation,
         )
         self.scheduler = asyncio.create_task(self._schedule_loop())
         self.background = set()
@@ -80,7 +80,7 @@ class AgentRuntime:
             return self.agents[key]
 
     async def start(
-        self, user_id, conversation_id, content, effort: ReasoningEffort = "none",
+        self, user_id, conversation_id, content, effort: ReasoningEffort = DEFAULT_REASONING_EFFORT,
         attachment_ids=(), output_mode: OutputMode = "text", *, scheduled=False,
     ):
         content = content.strip()

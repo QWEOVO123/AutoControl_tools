@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import AppSidebar from './components/AppSidebar.vue'
+import ElevationDialog from './components/ElevationDialog.vue'
 import McpApprovalDialog from './components/McpApprovalDialog.vue'
 import NotificationCenter from './components/NotificationCenter.vue'
 import { useAppearance } from './stores/appearance'
@@ -40,15 +41,12 @@ const wallpaper = computed(() =>
     ]"
     :style="login ? {} : wallpaper"
   >
-    <AppSidebar v-if="!login" />
+    <div class="shell">
+      <AppSidebar v-if="!login" />
+      <main class="main-frame"><RouterView /></main>
+    </div>
     <NotificationCenter v-if="notificationsEnabled" />
     <McpApprovalDialog v-if="notificationsEnabled" />
-    <main class="main-frame"><RouterView /></main>
+    <ElevationDialog v-if="notificationsEnabled" />
   </div>
 </template>
-
-<style>
-.app-frame.has-notifications :is(.page-header, .settings-header) {
-  padding-inline-end: 68px;
-}
-</style>

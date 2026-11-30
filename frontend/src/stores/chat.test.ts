@@ -67,6 +67,7 @@ describe('conversation state isolation', () => {
     vi.mocked(streamRequest).mockReturnValueOnce(transport.promise)
     const chat = useChat()
     const pending = chat.send('private-conversation', 'private message')
+    expect(vi.mocked(streamRequest).mock.calls[0]?.[1]).toMatchObject({ reasoning_effort: 'high' })
     chat.clear()
     transport.resolve(new Response(''))
     await pending

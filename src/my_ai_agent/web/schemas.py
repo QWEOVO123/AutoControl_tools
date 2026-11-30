@@ -3,7 +3,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from ..LLM_init.deepseek_init import OutputMode, ReasoningEffort
+from ..LLM_init.deepseek_init import DEFAULT_REASONING_EFFORT, OutputMode, ReasoningEffort
 
 
 class LoginInput(BaseModel):
@@ -22,7 +22,7 @@ class TitleInput(BaseModel):
 
 class RunInput(BaseModel):
     content: str = Field(default="", max_length=8000)
-    reasoning_effort: ReasoningEffort = "none"
+    reasoning_effort: ReasoningEffort = DEFAULT_REASONING_EFFORT
     attachment_ids: list[UUID] = Field(default_factory=list, max_length=4)
     output_mode: OutputMode = "text"
 

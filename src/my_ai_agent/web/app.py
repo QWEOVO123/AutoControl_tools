@@ -1,5 +1,7 @@
 import asyncio
 from contextlib import asynccontextmanager
+import os
+import sys
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
@@ -14,6 +16,7 @@ from .database import Database
 from .security import AuthService
 from .services.attachments import AttachmentService
 from .services.conversations import ConversationService
+from .services.elevation import ElevationClient
 from .services.realtime import RealtimeHub
 from .services.reminders import ReminderService
 from .services.runtime import AgentRuntime
@@ -35,13 +38,26 @@ def create_app(settings: Settings | None = None, *, agent_factory=None):
         app.state.conversations = ConversationService(database)
         app.state.attachments = AttachmentService(database, settings.data_dir)
         app.state.realtime = RealtimeHub()
+        app.state.elevation = None
+        if settings.elevation_socket or settings.elevation_broker:
+            if not settings.elevation_origin or not settings.elevation_worker_key:
+                raise RuntimeError("提权客户端配置不完整。")
+            if sys.platform == "win32":
+                from ..elevation.windows import is_admin
+                privileged = is_admin()
+            else:
+                privileged = os.geteuid() == 0
+            if privileged:
+                raise RuntimeError("Agent 工作进程必须使用普通权限。")
+            app.state.elevation = ElevationClient(settings, app.state.realtime)
         app.state.reminders = ReminderService(database, app.state.realtime)
         app.state.tool_access = ToolAccess(database, settings.mcp_servers, app.state.realtime)
         async with AsyncSqliteSaver.from_conn_string(str(settings.data_dir.resolve() / "checkpoints.sqlite3")) as saver:
             await saver.setup()
             runtime = AgentRuntime(
                 database, saver, settings, agent_factory, attachments=app.state.attachments,
-                realtime=app.state.realtime, reminders=app.state.reminders, tool_access=app.state.tool_access,
+                realtime=app.state.realtime, reminders=app.state.reminders,
+                tool_access=app.state.tool_access, elevation=app.state.elevation,
             )
             runtime.recover()
             app.state.runtime = runtime
@@ -53,6 +69,8 @@ def create_app(settings: Settings | None = None, *, agent_factory=None):
                 await asyncio.gather(reminder_worker, return_exceptions=True)
                 await runtime.shutdown()
                 await app.state.tool_access.close()
+                if app.state.elevation:
+                    await app.state.elevation.close()
         database.engine.dispose()
 
     app = FastAPI(title="Agent Studio API", version="1.0.0", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)

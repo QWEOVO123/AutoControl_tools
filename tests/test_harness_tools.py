@@ -15,6 +15,7 @@ from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
 
 from my_ai_agent.Agents.context_archive import ContextArchive
+from my_ai_agent.Agents.core import init_agent
 from my_ai_agent.Agents.harness import Harness
 from my_ai_agent.Tools.file_tools import edit_file, read_file
 from my_ai_agent.Tools.browser_tools import BrowserSessions, browser_tools
@@ -105,17 +106,45 @@ class HarnessToolsTests(unittest.TestCase):
         self.assertTrue(self.extensions["exit_worktree"].func(runtime())["ok"])
         self.assertEqual((Path(result["path"]) / "base.txt").read_text(), "updated")
 
-    def test_delegation_continues_child_session(self):
-        with patch("my_ai_agent.Agents.core.LLM_init", side_effect=lambda **kwargs: FakeModel(messages=iter([
-            AIMessage(content="child complete"), AIMessage(content="child continued"),
-        ]))):
-            subagent = self.extensions["subagent"].func("summarize", runtime(), "helper")
-            self.assertTrue(subagent["ok"], subagent)
+    def test_delegation_follows_parent_effort_and_keeps_child_history(self):
+        child_inputs = []
+
+        class ChildModel(FakeModel):
+            def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+                child_inputs.append([message.text for message in messages])
+                return super()._generate(messages, stop, run_manager, **kwargs)
+
+        def parent_model(tool_name, arguments):
+            return FakeModel(disable_streaming=True, messages=iter([
+                AIMessage(content="", tool_calls=[{"id": tool_name, "name": tool_name, "args": arguments}]),
+                AIMessage(content="delegated"),
+            ]))
+
+        models = [
+            parent_model("subagent", {"prompt": "summarize", "name": "helper"}),
+            ChildModel(disable_streaming=True, messages=iter([AIMessage(content="child complete")])),
+            parent_model("send_message", {"agent_id": "helper", "message": "continue"}),
+            ChildModel(disable_streaming=True, messages=iter([AIMessage(content="child continued")])),
+        ]
+        with patch("my_ai_agent.Agents.core.LLM_init", side_effect=models) as model_factory:
+            config = {"configurable": {"thread_id": "cli"}}
+            parent = init_agent(probe=False, harness=self.harness, reasoning_effort="max")
+            parent.invoke({"messages": [{"role": "user", "content": "delegate"}]}, config)
             wait = self.extensions["wait_agent"].func
-            self.assertEqual(wait("helper", runtime(), 10)["result"], "child complete")
+            first = wait("helper", runtime(), 10)
+            self.assertEqual((first["result"], first["reasoning_effort"]), ("child complete", "max"))
             self.assertFalse(wait("helper", runtime("other"), 0)["ok"])
-            self.assertTrue(self.extensions["send_message"].func("helper", "continue", runtime())["ok"])
-            self.assertEqual(wait("helper", runtime(), 10)["result"], "child continued")
+
+            parent = init_agent(probe=False, harness=self.harness)
+            parent.invoke({"messages": [{"role": "user", "content": "follow up"}]}, config)
+            second = wait("helper", runtime(), 10)
+            self.assertEqual((second["result"], second["reasoning_effort"]), ("child continued", "high"))
+            self.assertEqual(second["id"], first["id"])
+            self.assertEqual(child_inputs[-1][-3:], ["summarize", "child complete", "continue"])
+            self.assertEqual(
+                [call.kwargs["reasoning_effort"] for call in model_factory.call_args_list],
+                ["max", "max", "high", "high"],
+            )
 
     def test_terminal_keeps_shell_state(self):
         if os.name == "nt":

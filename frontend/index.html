@@ -3,9 +3,17 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#171a23" />
-    <meta name="description" content="本地 Agent 工作台：对话、文件工具与可追踪的任务执行。" />
-    <title>Agent Studio · 本地工作台</title>
+    <meta name="theme-color" content="#f7f5ef" />
+    <meta name="description" content="本地 Agent 工作台：对话、工具执行与可追溯的记录。" />
+    <title>Agent Studio</title>
+    <script>
+      try {
+        document.documentElement.dataset.theme =
+          localStorage.getItem('agent-studio.theme') === 'dark' ? 'dark' : 'light'
+      } catch {
+        document.documentElement.dataset.theme = 'light'
+      }
+    </script>
   </head>
   <body>
     <div id="app"></div>

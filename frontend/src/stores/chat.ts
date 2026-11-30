@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { api, streamRequest } from '../api/client'
 import { readSSE } from '../api/sse'
+import { DEFAULT_REASONING_EFFORT } from '../types'
 import { useAuth } from './auth'
 import type {
   Attachment,
@@ -214,7 +215,7 @@ export const useChat = defineStore('chat', () => {
   async function send(
     id: string,
     content: string,
-    reasoningEffort: ReasoningEffort = 'none',
+    reasoningEffort: ReasoningEffort = DEFAULT_REASONING_EFFORT,
     attachments: Attachment[] = [],
     outputMode: OutputMode = 'text',
   ) {

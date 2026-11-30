@@ -1,15 +1,46 @@
 :root {
-  font-family: Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif;
-  color: #242733;
-  background: #f7f8fb;
-  font-size: 16px;
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  --accent: #e27b4b;
-  --accent-dark: #c76639;
-  --line: #e8e9ee;
-  --muted: #858997;
-  --surface: #fff;
-  --sidebar: #191c26;
+  color-scheme: light;
+  --paper: #f7f5ef;
+  --paper-2: #efece3;
+  --paper-3: #e7e3d8;
+  --card: #fdfcf8;
+  --ink: #1a1915;
+  --ink-2: #47423a;
+  --muted: #837c6d;
+  --faint: #a49c8b;
+  --line: #e2ddd0;
+  --line-strong: #cdc6b5;
+  --accent: #b4432b;
+  --accent-ink: #8c3320;
+  --accent-soft: #f1e4dd;
+  --ok: #3d6b4f;
+  --bad: #a33526;
+  --shadow: 0 1px 1px rgb(26 25 21 / 5%), 0 12px 32px rgb(26 25 21 / 10%);
+  --font-ui:
+    'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Microsoft YaHei UI',
+    'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif;
+  --font-mono: 'Cascadia Mono', Consolas, ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  --font-serif: 'Noto Serif SC', 'Songti SC', Georgia, serif;
+  --sidebar-w: 258px;
+  --header-h: 52px;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --paper: #16150f;
+  --paper-2: #1c1b14;
+  --paper-3: #242218;
+  --card: #201e17;
+  --ink: #f1ede1;
+  --ink-2: #cdc6b4;
+  --muted: #928a78;
+  --faint: #6f6a5b;
+  --line: #2c2a20;
+  --line-strong: #3d392c;
+  --accent: #e0714f;
+  --accent-ink: #f0a58c;
+  --accent-soft: #3a2419;
+  --ok: #7fb894;
+  --bad: #e08a76;
+  --shadow: 0 1px 1px rgb(0 0 0 / 30%), 0 16px 40px rgb(0 0 0 / 45%);
 }

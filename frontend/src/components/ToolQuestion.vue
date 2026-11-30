@@ -74,7 +74,7 @@ async function send(question: Question, answer: string) {
   <section
     v-for="question in pending"
     :key="question.id"
-    class="tool-question info-banner"
+    class="tool-question"
     aria-label="智能体向你提问"
   >
     <p>{{ question.question }}</p>
@@ -97,35 +97,6 @@ async function send(question: Question, answer: string) {
       />
       <button :disabled="busy || !drafts[question.id]?.trim()">回复</button>
     </form>
-    <span v-if="error" role="alert">{{ error }}</span>
+    <span v-if="error" class="danger-text" role="alert">{{ error }}</span>
   </section>
 </template>
-
-<style scoped>
-.tool-question {
-  display: grid;
-  gap: 0.65rem;
-  margin-bottom: 0.75rem;
-}
-.tool-question p {
-  margin: 0;
-  white-space: pre-wrap;
-  overflow: auto;
-  max-height: 14rem;
-}
-.question-options,
-.question-reply {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-.question-reply input {
-  flex: 1 1 12rem;
-  min-width: 0;
-  color: inherit;
-  background: transparent;
-  padding: 0.45rem;
-  border: 1px solid currentColor;
-  border-radius: 0.4rem;
-}
-</style>

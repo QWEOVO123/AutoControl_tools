@@ -2,21 +2,14 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  Send,
-  Square,
+  ArrowUp,
   PanelRight,
   X,
-  Terminal,
-  FolderSearch,
-  FileCode2,
-  Sparkles,
-  Wrench,
-  CircleHelp,
+  Square,
   LoaderCircle,
   Paperclip,
   FileText,
-  Globe,
-  Braces,
+  CircleHelp,
 } from '@lucide/vue'
 import { useChat } from '../stores/chat'
 import { useAuth } from '../stores/auth'
@@ -24,7 +17,7 @@ import ChatMessage from '../components/ChatMessage.vue'
 import ToolCard from '../components/ToolCard.vue'
 import ToolQuestion from '../components/ToolQuestion.vue'
 import ReasoningSelector from '../components/ReasoningSelector.vue'
-import type { OutputMode, ReasoningEffort } from '../types'
+import { DEFAULT_REASONING_EFFORT, type OutputMode, type ReasoningEffort } from '../types'
 
 const chat = useChat(),
   auth = useAuth(),
@@ -38,7 +31,7 @@ const questionsAvailable = computed(() =>
   Boolean(chat.system?.tools.some((tool) => tool.name === 'ask_user_question')),
 )
 const running = computed(() => chat.streamingId === id.value || chat.remoteRunning[id.value])
-const reasoningEffort = ref<ReasoningEffort>('none')
+const reasoningEffort = ref<ReasoningEffort>(DEFAULT_REASONING_EFFORT)
 const outputMode = ref<OutputMode>('text')
 const draft = ref(''),
   error = ref(''),
@@ -74,25 +67,21 @@ const canSend = computed(
 )
 const suggestions = [
   {
-    icon: FolderSearch,
     title: '探索项目',
-    subtitle: '快速找到关键文件与调用关系',
+    subtitle: '找到入口和主要调用关系',
     text: '查看当前项目的目录结构，找出程序入口并说明主要调用流程。',
   },
   {
-    icon: FileCode2,
     title: '审查代码',
-    subtitle: '定位问题，给出具体改进建议',
+    subtitle: '先分析问题，不改动代码',
     text: '检查当前项目的代码和依赖，找出最值得优先修复的问题。先分析，不修改。',
   },
   {
-    icon: Terminal,
-    title: '执行检查',
-    subtitle: '运行命令，验证项目状态',
+    title: '运行检查',
+    subtitle: '执行 uv pip check 并解释结果',
     text: '在当前项目目录运行 uv pip check，并解释检查结果。',
   },
   {
-    icon: Globe,
     title: '查官方文档',
     subtitle: '搜索上游资料并附来源链接',
     text: '查阅当前项目主要依赖的官方文档，核对当前用法并给出来源链接。',
@@ -229,18 +218,17 @@ function keydown(event: KeyboardEvent) {
   <div class="chat-page">
     <header class="page-header">
       <div class="header-breadcrumb">
-        <span>工作空间</span><span class="breadcrumb-slash">/</span
-        ><strong>{{ conversation?.title ?? '新会话' }}</strong>
+        <strong>{{ conversation?.title ?? '新会话' }}</strong>
       </div>
       <div class="header-actions">
-        <span class="model-pill"><Sparkles :size="14" />{{ chat.system?.model ?? 'Agent' }}</span
-        ><button
-          class="icon-button"
+        <span class="model-chip">{{ chat.system?.model ?? 'agent' }}</span>
+        <button
+          class="header-button"
           :class="{ pressed: inspector }"
-          aria-label="切换工具执行面板"
+          :aria-pressed="inspector"
           @click="inspector = !inspector"
         >
-          <PanelRight :size="19" />
+          <PanelRight :size="14" />执行记录<small>{{ traces.length }}</small>
         </button>
       </div>
     </header>
@@ -249,24 +237,28 @@ function keydown(event: KeyboardEvent) {
         <div ref="scrolling" class="message-scroll" @scroll="trackScroll">
           <div v-if="!messages.length && !loading" class="welcome">
             <div class="workspace-path">
-              <Terminal :size="16" /> <span>~ / {{ workspaceName }}</span>
+              <span>~/{{ workspaceName }}</span>
             </div>
-            <h1>Agent 工作台</h1>
-            <p>检查项目、排查故障，或添加截图和日志一起分析。</p>
+            <h1>从一个任务开始。</h1>
+            <p class="welcome-lead">
+              描述目标，或从下面挑一条。Agent
+              会读文件、跑命令，过程随时可以在右上角的执行记录里查看。
+            </p>
             <div class="suggestion-grid">
               <button
-                v-for="item in suggestions"
+                v-for="(item, index) in suggestions"
                 :key="item.title"
                 class="suggestion-card"
                 @click="suggest(item.text)"
               >
-                <component :is="item.icon" :size="21" /><strong>{{ item.title }}</strong
-                ><span>{{ item.subtitle }}</span>
+                <span class="suggestion-index">{{ String(index + 1).padStart(2, '0') }}</span>
+                <span class="suggestion-title">{{ item.title }}</span>
+                <span class="suggestion-note">{{ item.subtitle }}</span>
               </button>
             </div>
           </div>
           <div v-else-if="loading" class="page-loading">
-            <LoaderCircle class="spin" :size="22" />正在读取会话…
+            <LoaderCircle class="spin" :size="15" />正在读取会话
           </div>
           <div v-else class="message-list">
             <ChatMessage
@@ -282,16 +274,17 @@ function keydown(event: KeyboardEvent) {
         <div class="composer-area">
           <ToolQuestion :conversation-id="id" :enabled="questionsAvailable" />
           <div v-if="error" class="error-banner" role="alert">
-            {{ error
-            }}<button class="icon-button" aria-label="关闭错误" @click="error = ''">
-              <X :size="15" />
+            <span>{{ error }}</span>
+            <button class="icon-button" aria-label="关闭错误" @click="error = ''">
+              <X :size="14" />
             </button>
           </div>
           <div v-if="chat.remoteRunning[id] && chat.streamingId !== id" class="info-banner">
-            此会话有任务正在执行。<button @click="stop">停止生成</button>
+            <span>此会话有任务正在执行。</span>
+            <button @click="stop">停止生成</button>
           </div>
           <div v-if="chat.system && !chat.system.model_configured" class="info-banner">
-            模型尚未配置，请在后端环境中设置 DEEPSEEK_API_KEY 后重启。
+            <span>模型尚未配置，请在后端环境中设置 DEEPSEEK_API_KEY 后重启。</span>
           </div>
           <form class="composer" @submit.prevent="submit">
             <div v-if="selectedFiles.length" class="composer-attachments">
@@ -300,14 +293,14 @@ function keydown(event: KeyboardEvent) {
                 :key="`${file.name}-${index}`"
                 class="attachment-chip"
               >
-                <FileText :size="15" /><span>{{ file.name }}</span>
+                <FileText :size="13" /><span>{{ file.name }}</span>
                 <button
                   type="button"
                   :aria-label="`移除 ${file.name}`"
                   :disabled="uploading"
                   @click="selectedFiles.splice(index, 1)"
                 >
-                  <X :size="14" />
+                  <X :size="12" />
                 </button>
               </div>
               <label v-if="showLayoutOption" class="layout-option">
@@ -320,13 +313,13 @@ function keydown(event: KeyboardEvent) {
               ref="composer"
               v-model="draft"
               aria-label="发送给 Agent 的消息"
-              placeholder="描述你想完成的事，或问一个关于项目的问题…"
+              placeholder="描述任务，或粘贴日志和截图…"
               rows="3"
               maxlength="8000"
               @keydown="keydown"
               @paste="pasteFiles"
             />
-            <div class="composer-footer">
+            <div class="composer-bar">
               <div class="composer-left">
                 <input
                   ref="fileInput"
@@ -338,13 +331,13 @@ function keydown(event: KeyboardEvent) {
                 />
                 <button
                   type="button"
-                  class="icon-button attachment-button"
+                  class="icon-button"
                   aria-label="添加图片或文件"
-                  title="添加图片或文件，也可以粘贴截图"
+                  title="添加图片或文件，也可以直接粘贴截图"
                   :disabled="!attachmentsAvailable || uploading"
                   @click="fileInput?.click()"
                 >
-                  <Paperclip :size="17" />
+                  <Paperclip :size="15" />
                 </button>
                 <button
                   type="button"
@@ -352,63 +345,64 @@ function keydown(event: KeyboardEvent) {
                   :class="{ pressed: outputMode === 'json' }"
                   :aria-pressed="outputMode === 'json'"
                   aria-label="JSON 输出"
-                  title="JSON 输出"
+                  title="要求 JSON 输出"
                   @click="outputMode = outputMode === 'text' ? 'json' : 'text'"
                 >
-                  <Braces :size="17" />
+                  JSON
                 </button>
-                <span class="composer-context"
-                  ><Terminal :size="14" /><span>{{ workspaceName }}</span></span
-                >
+                <span class="composer-context">~/{{ workspaceName }}</span>
                 <span v-if="uploading" class="upload-status" role="status">正在上传…</span>
               </div>
-              <div class="composer-controls">
+              <div class="composer-right">
                 <ReasoningSelector v-model="reasoningEffort" />
-                <span class="keyboard-hint">Enter 发送 · Shift + Enter 换行</span
-                ><button
+                <span class="keyboard-hint">Enter 发送</span>
+                <button
                   v-if="running"
                   type="button"
                   class="send-button stop-button"
                   aria-label="停止生成"
+                  title="停止生成"
                   @click="stop"
                 >
-                  <Square :size="15" fill="currentColor" /></button
-                ><button
+                  <Square :size="12" fill="currentColor" />
+                </button>
+                <button
                   v-else
                   type="submit"
                   class="send-button"
                   aria-label="发送消息"
+                  title="发送"
                   :disabled="!canSend"
                 >
-                  <Send :size="19" />
+                  <ArrowUp :size="16" />
                 </button>
               </div>
             </div>
           </form>
           <div class="composer-disclaimer">
-            <span>Agent 可以操作本机文件和命令，请明确任务范围。</span
-            ><button class="subtle-button" aria-label="查看使用说明" @click="help = !help">
-              <CircleHelp :size="14" />
+            <span>Agent 可以读写本机文件并执行命令，请明确任务范围。</span>
+            <button class="subtle-button" aria-label="查看使用说明" @click="help = !help">
+              <CircleHelp :size="13" />
             </button>
           </div>
           <p v-if="help" class="help-note">
-            工具记录可在右侧面板查看。停止生成会取消 Agent
-            后续步骤，已启动的同步工具可能运行到自身超时。当前未启用管理员提权。
+            执行记录在右上角。停止生成会取消 Agent 后续步骤，已经开始的同步工具可能运行到自身超时。
           </p>
         </div>
       </section>
       <aside v-if="inspector" class="inspector">
         <div class="inspector-heading">
           <div>
-            <Wrench :size="17" /><strong>执行记录</strong><span>{{ traces.length }}</span>
+            <strong>执行记录</strong>
+            <span>{{ traces.length }}</span>
           </div>
           <button class="icon-button" aria-label="关闭执行面板" @click="inspector = false">
-            <X :size="18" />
+            <X :size="15" />
           </button>
         </div>
         <div v-if="!traces.length" class="inspector-empty">
-          <Terminal :size="25" /><strong>等待工具调用</strong>
-          <p>这里显示命令输出、任务状态和网页来源。</p>
+          <span>还没有工具调用。</span>
+          <span>命令输出、任务状态和网页来源会出现在这里。</span>
         </div>
         <div v-else class="tool-list">
           <ToolCard v-for="tool in traces" :key="tool.id" :tool="tool" />

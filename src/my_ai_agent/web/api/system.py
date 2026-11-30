@@ -26,6 +26,6 @@ def system(request: Request, context=Depends(authenticated)):
         "python": platform.python_version(), "workspace": str(Path.cwd()),
         "model": os.getenv("DEEPSEEK_MODEL", "deepseek-flash"),
         "model_configured": bool(os.getenv("DEEPSEEK_API_KEY")),
-        "transport": "HTTP / SSE / WebSocket", "elevation_enabled": False,
+        "transport": "HTTP / SSE / WebSocket", "elevation_enabled": request.app.state.elevation is not None,
         "tools": [{"name": item.name, "description": item.description.splitlines()[0]} for item in tools],
     }

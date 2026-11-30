@@ -280,7 +280,10 @@ class DeepSeekThinkingTests(unittest.TestCase):
                 invalid = client.post(path, headers=headers, json={"content": "hi", "reasoning_effort": "medium"})
                 self.assertEqual(invalid.status_code, 422)
                 for effort in ("max", "low", "none", "high"):
-                    response = client.post(path, headers=headers, json={"content": "multiply", "reasoning_effort": effort})
+                    payload = {"content": "multiply"}
+                    if effort != "high":
+                        payload["reasoning_effort"] = effort
+                    response = client.post(path, headers=headers, json=payload)
                     output = events(response)
                     self.assertEqual(output[-1]["type"], "run.completed", response.text)
                     self.assertEqual("".join(x["text"] for x in output if x["type"] == "message.delta"), "最终回答")
@@ -292,6 +295,12 @@ class DeepSeekThinkingTests(unittest.TestCase):
                     self.assertEqual(reply["content"], "最终回答")
 
         self.assertEqual([request["reasoning_effort"] for request in requests], ["max", "max", "low", "none", "high"])
+        first_tools = {entry["function"]["name"]: entry["function"] for entry in requests[0]["tools"]}
+        self.assertTrue({"read_file", "job_output", "cordis_inspect", "mcp_connect"} <= first_tools.keys())
+        self.assertNotIn("mcp_list", first_tools)
+        self.assertNotIn("plugin_call", first_tools)
+        self.assertTrue(first_tools["read_file"]["description"])
+        self.assertIn("max_lines", first_tools["read_file"]["parameters"]["properties"])
         self.assertEqual(requests[1]["messages"][-1]["role"], "tool")
         self.assertEqual(requests[1]["messages"][-1]["content"], "12.0")
         self.assertEqual(requests[1]["messages"][-2]["reasoning_content"], "第一段推理")

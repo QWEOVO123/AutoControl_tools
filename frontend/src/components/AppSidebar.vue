@@ -3,16 +3,19 @@ import { ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   Plus,
-  MessageSquare,
+  AudioLines,
+  MessagesSquare,
   Settings2,
   LogOut,
   MoreHorizontal,
+  Moon,
   Pencil,
+  Sun,
   Trash2,
-  PanelLeftClose,
   Menu,
-  ScanText,
+  X,
 } from '@lucide/vue'
+import { useAppearance } from '../stores/appearance'
 import { useChat } from '../stores/chat'
 import { useAuth } from '../stores/auth'
 import type { Conversation } from '../types'
@@ -20,6 +23,7 @@ import ConversationDialog from './ConversationDialog.vue'
 
 const chat = useChat(),
   auth = useAuth(),
+  appearance = useAppearance(),
   route = useRoute(),
   router = useRouter()
 const mobileOpen = ref(false),
@@ -73,82 +77,96 @@ async function confirm(value: string) {
 </script>
 
 <template>
-  <button class="mobile-menu icon-button" aria-label="打开导航" @click="mobileOpen = !mobileOpen">
-    <Menu :size="22" />
+  <button v-if="!mobileOpen" class="mobile-menu" aria-label="打开导航" @click="mobileOpen = true">
+    <Menu :size="18" />
   </button>
   <div v-if="mobileOpen" class="sidebar-shade" @click="mobileOpen = false" />
-  <aside :class="['sidebar', { 'mobile-open': mobileOpen }]">
-    <RouterLink to="/chat" class="brand" @click="mobileOpen = false"
-      ><span class="brand-mark"><i /><i /><i /><i /></span
-      ><span>Agent Studio<small>LOCAL WORKSPACE</small></span></RouterLink
-    >
-    <button class="new-chat" @click="newChat"><Plus :size="18" /> 新建会话 <kbd>NEW</kbd></button>
-    <div class="sidebar-section-label">工作空间</div>
+  <aside :class="['sidebar', { 'mobile-open': mobileOpen }]" @keydown.esc="mobileOpen = false">
+    <RouterLink to="/chat" class="brand" @click="mobileOpen = false">
+      <span class="brand-mark" aria-hidden="true" />
+      <span>
+        <span class="brand-name">Agent Studio</span>
+        <span class="brand-note">本地工作台</span>
+      </span>
+    </RouterLink>
+    <button class="new-chat" @click="newChat"><Plus :size="15" />新对话</button>
+    <div class="nav-label">工作区</div>
     <RouterLink
       to="/chat"
       :class="['nav-item', { active: route.path.startsWith('/chat') }]"
       @click="mobileOpen = false"
-      ><MessageSquare :size="18" />Agent 对话<span class="nav-count">{{
-        chat.conversations.length
-      }}</span></RouterLink
     >
+      <MessagesSquare :size="16" />对话<span class="nav-count">{{
+        chat.conversations.length
+      }}</span>
+    </RouterLink>
     <RouterLink
       to="/media"
       :class="['nav-item', { active: route.path === '/media' }]"
       @click="mobileOpen = false"
     >
-      <ScanText :size="18" /> 文字与语音识别
+      <AudioLines :size="16" />识别
     </RouterLink>
-    <div class="sidebar-section-label recent-label">最近会话</div>
+    <div class="nav-label">最近</div>
     <nav class="conversation-list" aria-label="历史会话">
       <p v-if="!chat.conversations.length" class="sidebar-empty">
-        开始一次对话，<br />让工作留有轨迹。
+        还没有会话。开始一次对话，它会出现在这里。
       </p>
       <div
         v-for="item in chat.conversations"
         :key="item.id"
         :class="['conversation-row', { selected: route.params.id === item.id }]"
       >
-        <RouterLink :to="`/chat/${item.id}`" @click="selectConversation"
-          ><MessageSquare :size="15" /><span>{{ item.title }}</span></RouterLink
-        >
+        <RouterLink :to="`/chat/${item.id}`" @click="selectConversation">
+          <span>{{ item.title }}</span>
+        </RouterLink>
         <button
           class="conversation-more icon-button"
           :aria-label="`管理会话 ${item.title}`"
+          :aria-expanded="menu === item.id"
           @click="menu = menu === item.id ? null : item.id"
         >
-          <MoreHorizontal :size="16" />
+          <MoreHorizontal :size="15" />
         </button>
         <div v-if="menu === item.id" class="conversation-menu">
-          <button @click="manageConversation(item, 'rename')"><Pencil :size="14" />重命名</button>
+          <button @click="manageConversation(item, 'rename')"><Pencil :size="13" />重命名</button>
           <button class="danger-text" @click="manageConversation(item, 'delete')">
-            <Trash2 :size="14" />删除会话
+            <Trash2 :size="13" />删除
           </button>
         </div>
       </div>
     </nav>
     <div class="sidebar-bottom">
-      <div class="workspace-card">
-        <span class="workspace-symbol">⌘</span>
-        <div>
-          <strong>本地执行环境</strong><small>{{ chat.system?.platform ?? '正在连接后端…' }}</small>
-        </div>
+      <div class="env-line">
+        <i />
+        <span>{{ chat.system?.platform ?? '未连接' }}</span>
+        <span>·</span>
+        <span>{{ chat.system?.model ?? '—' }}</span>
       </div>
       <RouterLink
         to="/settings"
         :class="['nav-item', { active: route.path === '/settings' }]"
         @click="mobileOpen = false"
-        ><Settings2 :size="18" />设置与工具</RouterLink
       >
+        <Settings2 :size="16" />设置与工具
+      </RouterLink>
       <div class="account-row">
-        <span class="avatar account-avatar">{{
-          auth.user?.username.slice(0, 1).toUpperCase()
-        }}</span>
+        <span class="avatar">{{ auth.user?.username.slice(0, 1).toUpperCase() }}</span>
         <div>
-          <strong>{{ auth.user?.username }}</strong><small>已登录</small>
+          <strong>{{ auth.user?.username }}</strong>
+          <small>已登录</small>
         </div>
-        <button class="icon-button" aria-label="退出登录" @click="logout">
-          <LogOut :size="17" />
+        <button
+          class="icon-button"
+          :aria-label="appearance.theme === 'dark' ? '切换到浅色' : '切换到深色'"
+          :title="appearance.theme === 'dark' ? '切换到浅色' : '切换到深色'"
+          @click="appearance.toggleTheme()"
+        >
+          <Sun v-if="appearance.theme === 'dark'" :size="15" />
+          <Moon v-else :size="15" />
+        </button>
+        <button class="icon-button" aria-label="退出登录" title="退出登录" @click="logout">
+          <LogOut :size="15" />
         </button>
       </div>
     </div>
@@ -163,9 +181,9 @@ async function confirm(value: string) {
     @confirm="confirm"
   />
   <div v-else-if="error" class="global-notice" role="alert">
-    {{ error
-    }}<button class="icon-button" aria-label="关闭提示" @click="error = ''">
-      <PanelLeftClose :size="16" />
+    <span>{{ error }}</span>
+    <button class="icon-button" aria-label="关闭提示" @click="error = ''">
+      <X :size="14" />
     </button>
   </div>
 </template>

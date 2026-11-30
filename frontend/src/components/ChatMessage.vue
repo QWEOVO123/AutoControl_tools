@@ -9,7 +9,6 @@ import {
   FileText,
   Image,
   Database,
-  Clock3,
 } from '@lucide/vue'
 import type { Message } from '../types'
 import MarkdownContent from './MarkdownContent.vue'
@@ -40,6 +39,9 @@ const isJson = computed(() => {
     return false
   }
 })
+const label = computed(() =>
+  props.message.role === 'assistant' ? 'Agent' : props.message.role === 'scheduled' ? '定时' : '你',
+)
 async function copy(content: string) {
   try {
     await navigator.clipboard.writeText(content)
@@ -60,18 +62,8 @@ const statusLabel: Record<string, string> = {
 
 <template>
   <article :class="['chat-message', message.role]">
-    <span :class="['avatar', message.role === 'assistant' ? 'agent-avatar' : 'user-avatar']">
-      <Clock3 v-if="message.role === 'scheduled'" :size="16" aria-hidden="true" />
-      <template v-else>{{
-        message.role === 'assistant' ? 'A' : username.slice(0, 1).toUpperCase()
-      }}</template>
-    </span>
+    <span class="message-author">{{ label }}</span>
     <div class="message-body">
-      <div class="message-author">
-        {{
-          message.role === 'assistant' ? 'Agent' : message.role === 'scheduled' ? '定时执行' : '你'
-        }}<span v-if="message.role === 'assistant'" class="agent-tag">LOCAL</span>
-      </div>
       <details
         v-if="hasWork"
         class="work-disclosure"
@@ -79,11 +71,9 @@ const statusLabel: Record<string, string> = {
         @toggle="workOpen = ($event.currentTarget as HTMLDetailsElement).open"
       >
         <summary>
-          <ChevronRight class="work-chevron" :size="15" aria-hidden="true" />
+          <ChevronRight class="work-chevron" :size="12" aria-hidden="true" />
           <span>工作过程</span>
-          <small v-if="message.tool_events.length"
-            >{{ message.tool_events.length }} 次工具调用</small
-          >
+          <small v-if="message.tool_events.length">{{ message.tool_events.length }} 次工具</small>
         </summary>
         <div class="work-steps">
           <MarkdownContent v-for="(step, index) in message.progress" :key="index" :content="step" />
@@ -93,7 +83,7 @@ const statusLabel: Record<string, string> = {
             class="work-inspect"
             @click="$emit('inspect')"
           >
-            <Wrench :size="14" />查看执行记录
+            <Wrench :size="12" />查看执行记录
           </button>
         </div>
       </details>
@@ -104,7 +94,7 @@ const statusLabel: Record<string, string> = {
         @toggle="reasoningOpen = ($event.currentTarget as HTMLDetailsElement).open"
       >
         <summary>
-          <ChevronRight class="reasoning-chevron" :size="15" aria-hidden="true" />
+          <ChevronRight class="reasoning-chevron" :size="12" aria-hidden="true" />
           <span>{{
             message.status === 'running' && message.thinking ? '正在思考' : '思考过程'
           }}</span>
@@ -128,8 +118,8 @@ const statusLabel: Record<string, string> = {
           :href="`/api/conversations/${conversationId}/attachments/${file.id}`"
           download
         >
-          <Image v-if="file.media_type.startsWith('image/')" :size="16" />
-          <FileText v-else :size="16" />
+          <Image v-if="file.media_type.startsWith('image/')" :size="13" />
+          <FileText v-else :size="13" />
           <span>{{ file.name }}</span>
         </a>
       </div>
@@ -142,14 +132,14 @@ const statusLabel: Record<string, string> = {
         class="thinking"
         role="status"
       >
-        <LoaderCircle class="spin" :size="15" />{{
+        <LoaderCircle class="spin" :size="13" />{{
           message.preparing
-            ? '正在解析附件…'
+            ? '正在解析附件'
             : message.thinking
               ? '正在思考'
               : message.tool_events.length
-                ? '正在处理工具结果…'
-                : '正在生成…'
+                ? '正在处理工具结果'
+                : '正在生成'
         }}
       </div>
       <div
@@ -166,16 +156,17 @@ const statusLabel: Record<string, string> = {
         <button
           class="icon-button"
           :aria-label="copied ? '已复制' : '复制回答'"
+          :title="copied ? '已复制' : '复制回答'"
           @click="copy(message.content)"
         >
-          <Check v-if="copied" :size="15" /><Copy v-else :size="15" />
+          <Check v-if="copied" :size="14" /><Copy v-else :size="14" />
         </button>
         <span v-if="message.usage" class="message-usage">
-          <Database :size="14" aria-hidden="true" />
-          输入 {{ message.usage.input_tokens.toLocaleString() }} · 输出
-          {{ message.usage.output_tokens.toLocaleString() }}
+          <Database :size="11" aria-hidden="true" />
+          {{ message.usage.input_tokens.toLocaleString() }} /
+          {{ message.usage.output_tokens.toLocaleString() }} tokens
           <template v-if="message.usage.cache_read_tokens !== null">
-            · 缓存命中 {{ message.usage.cache_read_tokens.toLocaleString() }}
+            · 缓存 {{ message.usage.cache_read_tokens.toLocaleString() }}
           </template>
         </span>
         <SpeakButton v-if="message.status === 'completed' && !isJson" :text="message.content" />

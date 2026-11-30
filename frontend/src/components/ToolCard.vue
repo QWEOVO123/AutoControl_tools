@@ -76,16 +76,14 @@ function format(value: unknown) {
 <template>
   <details :class="['tool-card', tool.status]">
     <summary>
-      <span class="tool-icon"><Globe v-if="web" :size="15" /><Terminal v-else :size="15" /></span
-      ><span class="tool-card-name">{{ tool.name }}</span
-      ><LoaderCircle v-if="tool.status === 'running'" class="spin" :size="15" /><Check
-        v-else-if="tool.status === 'completed'"
-        class="success-text"
-        :size="15"
-      /><X v-else class="danger-text" :size="15" />
+      <span class="tool-icon"><Globe v-if="web" :size="13" /><Terminal v-else :size="13" /></span>
+      <span class="tool-card-name">{{ tool.name }}</span>
+      <LoaderCircle v-if="tool.status === 'running'" class="spin" :size="13" />
+      <Check v-else-if="tool.status === 'completed'" class="success-text" :size="13" />
+      <X v-else class="danger-text" :size="13" />
     </summary>
     <div class="tool-detail">
-      <span class="field-label">调用参数</span>
+      <span class="field-label">参数</span>
       <pre>{{ format(tool.input) }}</pre>
       <div v-if="downloads.length" class="source-list">
         <a v-for="file in downloads" :key="file.href" :href="file.href" download>{{ file.name }}</a>
@@ -98,7 +96,7 @@ function format(value: unknown) {
           target="_blank"
           rel="noopener noreferrer"
         >
-          <strong>{{ source.title }} <ExternalLink :size="12" /></strong>
+          <strong>{{ source.title }} <ExternalLink :size="11" /></strong>
           <span>{{ source.site }}</span>
           <p v-if="source.summary">{{ source.summary }}</p>
         </a>
@@ -111,22 +109,22 @@ function format(value: unknown) {
         <span class="field-label">{{
           terminal.exit == null ? terminal.status || '运行中' : `退出码 ${terminal.exit}`
         }}</span>
-        <template v-if="terminal.stdout"
-          ><span class="field-label">stdout</span>
+        <template v-if="terminal.stdout">
+          <span class="field-label">stdout</span>
           <pre>{{ terminal.stdout }}</pre>
         </template>
-        <template v-if="terminal.stderr"
-          ><span class="field-label">stderr</span>
+        <template v-if="terminal.stderr">
+          <span class="field-label">stderr</span>
           <pre>{{ terminal.stderr }}</pre>
         </template>
-        <p v-if="terminal.truncated" class="field-label">当前仅显示部分输出</p>
+        <p v-if="terminal.truncated" class="field-label">仅显示部分输出</p>
       </div>
       <template v-else-if="tool.output !== undefined">
-        <span class="field-label">执行结果</span>
+        <span class="field-label">结果</span>
         <pre>{{ format(tool.output) }}</pre>
       </template>
-      <span v-if="tool.started_at && tool.finished_at" class="muted"
-        >耗时 {{ ((tool.finished_at - tool.started_at) * 1000).toFixed(0) }} ms</span
+      <span v-if="tool.started_at && tool.finished_at" class="field-label"
+        >{{ ((tool.finished_at - tool.started_at) * 1000).toFixed(0) }} ms</span
       >
     </div>
   </details>

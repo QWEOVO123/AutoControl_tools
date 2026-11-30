@@ -30,7 +30,9 @@ def connection_response(result):
 
 @router.get("")
 async def snapshot(request: Request, context=Depends(authenticated)):
-    return request.app.state.tool_access.snapshot(context.user_id)
+    settings = request.app.state.tool_access.snapshot(context.user_id)
+    elevation = request.app.state.elevation
+    return {**settings, "elevation_requests": elevation.requests(context.user_id) if elevation else []}
 
 
 @router.post("/connections")
