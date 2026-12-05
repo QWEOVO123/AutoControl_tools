@@ -11,10 +11,52 @@ import httpx2
 from fastapi.testclient import TestClient
 
 from my_ai_agent.LLM_init.deepseek_init import AgentChatDeepSeek
-from my_ai_agent.Tools import web_fetch, web_search
+from my_ai_agent.Tools import http_request, web_fetch, web_search
 from my_ai_agent.web.app import create_app
 from my_ai_agent.web.config import Settings
 from my_ai_agent.web.models import Attachment
+from test_task_tools import runtime_for
+
+
+class RawHttpTests(unittest.TestCase):
+    def test_preserves_raw_json_and_pages_the_same_authenticated_response(self):
+        received = []
+        body = '{ "stars": 42, "language": "Go" }\n'
+
+        def upstream(request):
+            received.append(request)
+            return httpx.Response(200, text=body, headers={"X-RateLimit-Remaining": "59"})
+
+        native_client = httpx.Client
+        address = (2, 1, 6, "", ("140.82.112.6", 443))
+        args = {"runtime": runtime_for("owner"), "url": "https://api.github.com/repos/demo/test",
+                "headers": {"Accept": "application/vnd.github+json"}, "max_chars": 15}
+        with patch.dict("os.environ", {"AGENT_HTTP_BEARER_TOKENS": '{"https://api.github.com":"fixture-token"}'}), patch(
+            "my_ai_agent.Tools.http_tools.socket.getaddrinfo", return_value=[address],
+        ), patch(
+            "my_ai_agent.Tools.http_tools.httpx.Client",
+            side_effect=lambda **kwargs: native_client(transport=httpx.MockTransport(upstream), **kwargs),
+        ):
+            first = http_request.invoke(args)
+            self.assertTrue(first["ok"], first)
+            self.assertEqual(first["headers"]["x-ratelimit-remaining"], "59")
+            other = http_request.invoke({"runtime": runtime_for("other"), "response_id": first["response_id"]})
+            self.assertFalse(other["ok"])
+            rest = http_request.invoke({"runtime": args["runtime"], "response_id": first["response_id"],
+                                        "offset": first["next_offset"]})
+            self.assertEqual(first["body"] + rest["body"], body)
+            self.assertEqual(len(received), 1)
+        self.assertEqual(received[0].url.host, "140.82.112.6")
+        self.assertEqual(received[0].headers["Host"], "api.github.com")
+        self.assertEqual(received[0].headers["Authorization"], "Bearer fixture-token")
+        self.assertEqual(received[0].extensions["sni_hostname"], "api.github.com")
+
+    def test_rejects_nonpublic_dns_targets(self):
+        address = (2, 1, 6, "", ("127.0.0.1", 443))
+        with patch("my_ai_agent.Tools.http_tools.socket.getaddrinfo", return_value=[address]):
+            response = http_request.invoke({"runtime": runtime_for("owner"), "url": "https://public.example"})
+        self.assertFalse(response["ok"])
+        self.assertIn("公开地址", response["error"])
 
 
 class WebToolsTests(unittest.IsolatedAsyncioTestCase):

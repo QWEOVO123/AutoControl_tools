@@ -7,10 +7,12 @@ import shutil
 import signal
 import subprocess
 import tempfile
+from typing import Literal
 
 from langchain_core.tools import tool
 
 from ._common import check_limit, tool_errors
+from .output import output_page
 from .workspace import workspace_path
 
 
@@ -41,6 +43,9 @@ def _working_directory(workdir: str) -> Path:
     return directory
 
 
+Shell = Literal["auto", "bash", "pwsh"]
+
+
 def _process_options(directory: Path) -> dict:
     platform_options = (
         {"creationflags": subprocess.CREATE_NO_WINDOW}
@@ -48,16 +53,22 @@ def _process_options(directory: Path) -> dict:
     )
     return {
         "cwd": directory,
-        "env": {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"},
+        "env": {**{k: v for k, v in os.environ.items() if k not in {"BASH_ENV", "ENV", "SHELLOPTS", "BASHOPTS"}},
+                "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"},
         "stdin": subprocess.DEVNULL,
         **platform_options,
     }
 
 
-def _shell_command(command: str) -> list[str]:
+def _shell_command(command: str, shell: Shell = "auto") -> list[str]:
     if not command.strip():
         raise ValueError("command 不能为空。")
-    return ["/bin/sh", "-c", command] if os.name != "nt" else powershell_command(command)
+    if shell == "pwsh" or (shell == "auto" and os.name == "nt"):
+        return powershell_command(command)
+    bash = shutil.which("bash")
+    if not bash:
+        raise ValueError("找不到 Bash，请安装 Bash 或显式选择 shell=pwsh。")
+    return [bash, "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", command]
 
 
 def powershell_command(command: str) -> list[str]:
@@ -80,18 +91,19 @@ def powershell_command(command: str) -> list[str]:
 @tool_errors
 def execute_shell(
     command: str, workdir: str = ".", timeout_seconds: int = 30, max_output_chars: int = 12000,
+    shell: Shell = "auto",
 ) -> dict:
-    """在本机执行非交互 Shell 命令：Windows 使用 PowerShell，其它系统使用 /bin/sh。
+    """同步执行短命令。默认 Windows 用 PowerShell，Linux 用 Bash（errexit、pipefail）。
 
-    workdir 显式指定目录；每次为独立进程，cd 和变量不会延续。stdin 关闭，不支持交互或后台服务。
+    可显式选择 bash 或 pwsh。每次进程独立，使用 workdir 指定目录。长期任务使用 job_start。
     timeout_seconds 为 1..120，超时终止进程树；max_output_chars 为 1..20000，分别限制 stdout/stderr。
-    返回实际 Shell、目录、exit_code、stdout、stderr、timed_out、truncated；ok 仅在成功退出时为 True。
+    exit_code 是脚本退出状态。stdout/stderr 的 text 是输出，截断时可用后台任务保留分页输出。
     Shell 拥有当前用户权限，并非沙箱；只执行已获用户授权的操作，不读取或打印密钥。
     """
     check_limit(timeout_seconds, "timeout_seconds", 120)
     check_limit(max_output_chars, "max_output_chars", 20000)
     directory = _working_directory(workdir)
-    args = _shell_command(command)
+    args = _shell_command(command, shell)
     timed_out = False
     # Files avoid accumulating an unbounded command output in Python memory.
     with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
@@ -113,6 +125,6 @@ def execute_shell(
     return {
         "ok": process.returncode == 0 and not timed_out, "shell": args[0],
         "workdir": str(directory), "exit_code": process.returncode,
-        "stdout": output[0], "stderr": output[1],
+        "stdout": output_page(output[0]), "stderr": output_page(output[1]),
         "timed_out": timed_out, "truncated": truncated,
     }

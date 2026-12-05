@@ -1,7 +1,6 @@
 """Model access to authorized sessions, event history, and checkpoint relationships."""
 
 import asyncio
-from typing import Literal
 
 from langchain.tools import ToolRuntime, tool
 from langchain_core.tools import StructuredTool
@@ -16,20 +15,6 @@ from .workspace import workspace_path
 
 def session_tools(store, archive, dispatch=None):
     database = store.database
-
-    def authorized(key, conversation_id):
-        if not conversation_id:
-            return key
-        if not store.web:
-            if conversation_id == key:
-                return key
-            raise ValueError("CLI 仅能访问自身会话。")
-        account = root_key(key).split(":", 1)[0]
-        with database.session() as db:
-            session = db.get(Conversation, conversation_id)
-            if session is None or session.user_id != account:
-                raise ValueError("找不到该账户下的会话。")
-        return f"{account}:{conversation_id}"
 
     def sessions(key, query, limit):
         check_limit(limit, "limit", 50)
@@ -68,26 +53,9 @@ def session_tools(store, archive, dispatch=None):
 
     @tool
     @tool_errors
-    def session_event_search(
-        query: str, runtime: ToolRuntime, session_id: str | None = None,
-        scope: Literal["all", "checkpoints", "messages", "tools"] = "all", limit: int = 5,
-    ) -> dict:
-        """按关键词搜索授权会话中的消息、工具结果或摘要检查点。"""
-        return archive.search(authorized(thread_key(runtime), session_id), query, scope, limit)
-
-    @tool
-    @tool_errors
-    def session_event_read(
-        record_id: str, runtime: ToolRuntime, session_id: str | None = None, offset: int = 0, max_chars: int = 4000,
-    ) -> dict:
-        """按 ID 分页读取授权会话的一条原始归档记录。"""
-        return archive.read(authorized(thread_key(runtime), session_id), record_id, offset, max_chars)
-
-    @tool
-    @tool_errors
     def session_event_trace(record_id: str, runtime: ToolRuntime, session_id: str | None = None, offset: int = 0) -> dict:
         """查看事件关联的检查点，或分页查看构成检查点的原始记录 ID。"""
-        key = authorized(thread_key(runtime), session_id)
+        key = archive.authorized_thread(thread_key(runtime), session_id)
         if offset < 0:
             raise ValueError("offset 不能为负。")
         with database.session() as db:
@@ -109,7 +77,7 @@ def session_tools(store, archive, dispatch=None):
     @tool_errors
     def session_trace(runtime: ToolRuntime, session_id: str | None = None, offset: int = 0, limit: int = 20) -> dict:
         """按时间分页查看授权会话的消息、工具和检查点事件。"""
-        key = authorized(thread_key(runtime), session_id)
+        key = archive.authorized_thread(thread_key(runtime), session_id)
         check_limit(limit, "limit", 50)
         if offset < 0:
             raise ValueError("offset 不能为负。")
@@ -126,14 +94,14 @@ def session_tools(store, archive, dispatch=None):
         """在用户明确要求时，为同一账户的另一个会话排队一条消息。"""
         try:
             caller = thread_key(runtime)
-            target = authorized(caller, session_id)
+            target = archive.authorized_thread(caller, session_id)
             if target == root_key(caller):
                 raise ValueError("目标必须为当前会话以外的会话。")
             return await dispatch(target, text_input(message))
         except ValueError as error:
             return {"ok": False, "error": str(error)}
 
-    tools = [list_session, list_workspace, session_search, session_event_search, session_event_read, session_event_trace, session_trace]
+    tools = [list_session, list_workspace, session_search, session_event_trace, session_trace]
     if dispatch is not None:
         tools.append(StructuredTool.from_function(coroutine=send, name="session_send_message"))
     return tools

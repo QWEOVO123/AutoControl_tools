@@ -14,6 +14,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from my_ai_agent.Tools import execute_python, job_cancel, job_output, job_start, math_compute, sleep
 from my_ai_agent.Tools.jobs import JOBS
+from my_ai_agent.Tools.output import OutputBuffer
 from test_local_tools import python_command
 
 
@@ -38,6 +39,7 @@ class TaskToolsTests(unittest.TestCase):
             "import sys; print('你好世界123'); print('warning', file=sys.stderr); sys.exit(7)"
         ), timeout_seconds=None)
         job_id = job["job_id"]
+        self.assertGreater(job["pid"], 0)
         denied = job_output.invoke({"runtime": runtime_for("different-thread"), "job_id": job_id})
         self.assertFalse(denied["ok"])
         first = self.call(job_output, job_id=job_id, wait_seconds=8, max_output_chars=3)
@@ -49,6 +51,19 @@ class TaskToolsTests(unittest.TestCase):
                          stderr_offset=first["stderr"]["next_offset"])
         self.assertEqual(rest["stdout"]["text"].strip(), "界123")
         self.assertEqual(rest["stderr"]["text"].strip(), "ning")
+        self.assertEqual(rest["pid"], job["pid"])
+
+    def test_carriage_return_progress_has_stable_page_offsets(self):
+        buffer = OutputBuffer()
+        buffer.append("notice\r")
+        buffer.append("\n42%\r")
+        before = buffer.read(0, 100)
+        self.assertEqual((before["text"], before["partial"], before["next_offset"]), ("notice\n", "42%", 7))
+        buffer.append("100%\r\nchecksum")
+        buffer.finish()
+        after = buffer.read(before["next_offset"], 100)
+        self.assertEqual(after["text"], "100%\nchecksum")
+        self.assertEqual(after["partial"], "")
 
     def test_python_executes_with_arguments_and_cleans_temporary_script(self):
         with tempfile.TemporaryDirectory() as directory:

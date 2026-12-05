@@ -12,7 +12,7 @@ from langchain_core.tools import StructuredTool, tool
 
 from ._common import MAX_FILE_BYTES, check_limit, tool_errors
 from .jobs import JOBS, validate_seconds
-from .shell_tools import _shell_command, _working_directory
+from .shell_tools import Shell, _shell_command, _working_directory
 
 
 def _owner(runtime: ToolRuntime):
@@ -26,15 +26,18 @@ def _owner(runtime: ToolRuntime):
 @tool_errors
 def job_start(
     command: str, runtime: ToolRuntime, workdir: str = ".", timeout_seconds: float | None = None,
+    shell: Shell = "auto",
 ) -> dict:
     """启动后台 Shell 任务并立即返回 job_id，随后用 job_output 获取状态与输出。
 
-    Windows 使用 PowerShell，其他系统使用 /bin/sh。timeout_seconds 是从启动计时的
+    Shell 选择与 execute_shell 相同。timeout_seconds 是从启动计时的
     任意正秒数（支持小数），null 表示无任务超时。进程不接受交互输入。
     保留 job_id；若要提前结束，调用 job_cancel。只可访问当前会话的任务。
     """
-    job = JOBS.start(_owner(runtime), _shell_command(command), _working_directory(workdir), timeout_seconds)
-    return {"ok": True, "job_id": job.id, "timeout_seconds": timeout_seconds, "workdir": str(job.workdir)}
+    args = _shell_command(command, shell)
+    job = JOBS.start(_owner(runtime), args, _working_directory(workdir), timeout_seconds)
+    return {"ok": True, "job_id": job.id, **job.process_snapshot(), "status": job.status,
+            "shell": args[0], "timeout_seconds": timeout_seconds, "workdir": str(job.workdir)}
 
 
 def _job_for_output(runtime, job_id, stdout_offset, stderr_offset, max_output_chars, wait_seconds):
@@ -64,6 +67,7 @@ def _job_output(
     wait_seconds 是本次最多等待任务结束的时间，默认 0 立即返回，不改变任务自身超时。
     stdout_offset 和 stderr_offset 分别传上次对应的 next_offset，从 0 开始。
     has_more 表示还有已缓冲的输出；dropped_chars 表示较早输出已被滚动缓冲淘汰。
+    partial 是尚未提交的当前行，可能被进度刷新覆盖，不计入游标。
     """
     job = _job_for_output(runtime, job_id, stdout_offset, stderr_offset, max_output_chars, wait_seconds)
     deadline = time.monotonic() + wait_seconds

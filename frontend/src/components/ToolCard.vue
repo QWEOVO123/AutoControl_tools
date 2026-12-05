@@ -53,7 +53,12 @@ const sources = computed(() => {
 const terminal = computed(() => {
   const data = output.value
   if (!data || !('stdout' in data || 'stderr' in data)) return undefined
-  const text = (value: unknown) => (typeof value === 'string' ? value : record(value)?.text)
+  const text = (value: unknown) => {
+    if (typeof value === 'string') return value
+    const page = record(value)
+    if (typeof page?.text !== 'string') return undefined
+    return page.text + (!page.has_more && typeof page.partial === 'string' ? page.partial : '')
+  }
   return {
     stdout: text(data.stdout),
     stderr: text(data.stderr),

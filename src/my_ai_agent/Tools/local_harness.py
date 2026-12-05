@@ -9,13 +9,12 @@ import sys
 from typing import Literal
 
 from langchain.tools import ToolRuntime, tool
-from langchain_core.tools import StructuredTool
 
 from ._common import clip, resolve_path, tool_errors
-from .file_tools import edit_file, find_files, read_file, search_text, write_file
+from .file_tools import edit_file, read_file, write_file
 from .jobs import JOBS
-from .shell_tools import _working_directory, powershell_command
-from .task_tools import _owner, _wait_for_job, job_cancel
+from .task_tools import _owner
+from .toolchains import installed_toolchains, register_toolchain
 from .workspace import mutation_lock, workspace_path
 
 IMAGE_MAX_BYTES = 4 * 1024 * 1024
@@ -131,61 +130,16 @@ def str_replace_editor(
         return write_file.func(path, updated, True, expected_version or file_version(original))
 
 
-def shell_args(shell: str, command: str) -> list[str]:
-    if not command.strip():
-        raise ValueError("command 不能为空。")
-    if shell == "pwsh":
-        return powershell_command(command)
-    binary = shutil.which("bash")
-    if not binary:
-        raise ValueError("找不到 Bash，请检查 PATH。")
-    return [binary, "-c", command]
-
-
-def shell_tool(shell):
-    @tool_errors
-    def run(
-        command: str, runtime: ToolRuntime, workdir: str = ".", timeout_seconds: float | None = 120,
-        run_in_background: bool = False,
-    ) -> dict:
-        """运行一次性 Shell 命令。后台模式立即返回 job_id，可用 job_output 查询。"""
-        job = JOBS.start(_owner(runtime), shell_args(shell, command), _working_directory(workdir), timeout_seconds)
-        if not run_in_background:
-            job.done.wait()
-        return job.snapshot()
-
-    async def arun(
-        command: str, runtime: ToolRuntime, workdir: str = ".", timeout_seconds: float | None = 120,
-        run_in_background: bool = False,
-    ) -> dict:
-        import asyncio
-
-        job = None
-        try:
-            job = JOBS.start(_owner(runtime), shell_args(shell, command), _working_directory(workdir), timeout_seconds)
-            if not run_in_background:
-                await _wait_for_job(job)
-            return job.snapshot()
-        except asyncio.CancelledError:
-            if job is not None:
-                job.cancel.set()
-            raise
-        except (OSError, ValueError) as error:
-            return {"ok": False, "error": str(error)}
-
-    return StructuredTool.from_function(run, coroutine=arun, name=shell)
-
-
 @tool
 def job_list(runtime: ToolRuntime) -> dict:
-    """列出当前会话的后台任务 ID、状态、目录和退出码。"""
+    """查看当前会话的后台任务、PID、进程组、可见监听端口和退出码。"""
     return {"ok": True, "jobs": JOBS.list(_owner(runtime))}
 
 
 @tool
 @tool_errors
 def load_workspace_dependencies(path: str = ".") -> dict:
-    """检查工作目录中的项目清单及可用的本地工具链。"""
+    """构建、安装依赖或运行项目之前先调用。查看项目清单、PATH 中的命令和历史登记的工具链。"""
     root = resolve_path(path)
     if not root.is_dir():
         raise ValueError("path 必须是目录。")
@@ -193,20 +147,20 @@ def load_workspace_dependencies(path: str = ".") -> dict:
         "pyproject.toml", "requirements.txt", "uv.lock", "package.json", "package-lock.json", "pnpm-lock.yaml",
         "Cargo.toml", "go.mod", "pom.xml", "Gemfile", "composer.json", "Makefile", "Dockerfile",
     )
+    commands = ("git", "uv", "python", "node", "npm", "pnpm", "cargo", "go", "docker", "bash", "pwsh", "curl", "wget")
+    executables = {name: path for name in commands if (path := shutil.which(name))}
+    try:
+        toolchains, toolchain_error = installed_toolchains(), None
+    except ValueError as error:
+        toolchains, toolchain_error = [], str(error)
     return {
         "ok": True, "workspace": str(root), "python": sys.executable,
         "manifests": [name for name in manifests if (root / name).is_file()],
-        "executables": {name: path for name in ("git", "uv", "node", "npm", "pnpm", "cargo", "go", "docker") if (path := shutil.which(name))},
+        "executables": executables, "missing_from_path": [name for name in commands if name not in executables],
+        "registered_toolchains": toolchains, "toolchain_error": toolchain_error,
     }
 
 
 LOCAL_HARNESS_TOOLS = [
-    read_file.model_copy(update={"name": "read"}),
-    write_file.model_copy(update={"name": "write"}),
-    edit_file.model_copy(update={"name": "edit"}),
-    find_files.model_copy(update={"name": "glob"}),
-    search_text.model_copy(update={"name": "grep"}),
-    job_cancel.model_copy(update={"name": "job_kill"}),
-    job_list, shell_tool("pwsh"), shell_tool("bash"),
-    apply_patch, str_replace_editor, read_image, load_workspace_dependencies,
+    job_list, apply_patch, str_replace_editor, read_image, load_workspace_dependencies, register_toolchain,
 ]

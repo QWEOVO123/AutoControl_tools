@@ -5,6 +5,7 @@ import os
 import json
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -118,15 +119,15 @@ class ShellToolsTests(unittest.TestCase):
             result = execute_shell.invoke({"command": python_command(code), "workdir": directory})
             self.assertEqual(result["exit_code"], 7, result)
             self.assertFalse(result["ok"])
-            self.assertIn("中文输出", result["stdout"])
-            self.assertIn(directory, result["stdout"])
-            self.assertIn("stderr-marker", result["stderr"])
+            self.assertIn("中文输出", result["stdout"]["text"])
+            self.assertIn(directory, result["stdout"]["text"])
+            self.assertIn("stderr-marker", result["stderr"]["text"])
 
     def test_output_limit_and_validation(self):
         result = execute_shell.invoke({"command": python_command("print('x' * 10000)"), "max_output_chars": 100})
         self.assertTrue(result["ok"], result)
         self.assertTrue(result["truncated"])
-        self.assertEqual(len(result["stdout"]), 100)
+        self.assertEqual(len(result["stdout"]["text"]), 100)
         self.assertFalse(execute_shell.invoke({"command": "", "timeout_seconds": 1})["ok"])
         self.assertFalse(execute_shell.invoke({"command": "echo test", "timeout_seconds": 0})["ok"])
 
@@ -134,14 +135,22 @@ class ShellToolsTests(unittest.TestCase):
         result = execute_shell.invoke({"command": python_command("import time; print('started', flush=True); time.sleep(30)"), "timeout_seconds": 2})
         self.assertFalse(result["ok"])
         self.assertTrue(result["timed_out"])
-        self.assertIn("started", result["stdout"])
+        self.assertIn("started", result["stdout"]["text"])
+
+    @unittest.skipUnless(shutil.which("bash"), "Bash required")
+    def test_bash_build_failure_through_pipe_stops_later_successful_commands(self):
+        command = """time SAMPLE=ok bash -c 'printf "%s\\n" "$SAMPLE"; exit 19' | tail -40; echo masked"""
+        result = execute_shell.invoke({"command": command, "shell": "bash"})
+        self.assertEqual(result["exit_code"], 19, result)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["stdout"]["text"].strip(), "ok")
 
     @unittest.skipUnless(os.name == "nt", "Windows process tree cleanup")
     def test_timeout_stops_child_process(self):
         code = "import subprocess,sys,time; child=subprocess.Popen([sys.executable,'-c','import time; time.sleep(30)']); print(child.pid, flush=True); time.sleep(30)"
         result = execute_shell.invoke({"command": python_command(code), "timeout_seconds": 2})
         self.assertTrue(result["timed_out"])
-        pid = int(result["stdout"].strip())
+        pid = int(result["stdout"]["text"].strip())
         processes = subprocess.run(
             ["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
             capture_output=True, text=True, errors="replace", check=True,

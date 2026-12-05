@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.sqlite import insert
 
 from ..redaction import redact_secrets
-from ..web.models import ContextLink, ContextRecord
+from ..web.models import ContextLink, ContextRecord, Conversation
 
 SearchScope = Literal["all", "checkpoints", "messages", "tools"]
 CHECKPOINT_PREFIX = "checkpoint-"
@@ -40,6 +40,20 @@ class ContextArchive:
 
     def _conversation_id(self, thread_id):
         return thread_id.split(":", 2)[1] if self.web_threads else None
+
+    def authorized_thread(self, thread_id, session_id=None):
+        if not thread_id:
+            raise ValueError("会话检索需要有效的会话。")
+        if not session_id or not self.web_threads and session_id == thread_id:
+            return thread_id
+        if not self.web_threads:
+            raise ValueError("CLI 仅能访问自身会话。")
+        account = thread_id.split(":", 1)[0]
+        with self.database.session() as db:
+            session = db.get(Conversation, session_id)
+            if session is None or session.user_id != account:
+                raise ValueError("找不到该账户下的会话。")
+        return f"{account}:{session_id}"
 
     def save_messages(self, thread_id: str, messages):
         now = time.time()
@@ -116,26 +130,30 @@ def context_tools(archive: ContextArchive):
     @tool
     def context_search(
         query: str, runtime: ToolRuntime, scope: SearchScope = "all", limit: int = 5,
+        session_id: str | None = None,
     ) -> dict:
-        """按字面关键词搜索当前会话保存的检查点与原始记录。
+        """按字面关键词搜索检查点与原始记录。默认当前会话，可指定同账户的 session_id。
 
         scope 可选 all、checkpoints、messages、tools。结果包含记录 ID 和命中片段。
         可搜索报错、文件名或用户用语，使用 context_read 获取原文。
         """
-        thread_id = thread_id_from(runtime.config)
-        if not thread_id:
-            return {"ok": False, "error": "会话检索需要有效的会话。"}
-        return archive.search(thread_id, query, scope, limit)
+        try:
+            return archive.search(archive.authorized_thread(thread_id_from(runtime.config), session_id), query, scope, limit)
+        except ValueError as error:
+            return {"ok": False, "error": str(error)}
 
     @tool
-    def context_read(record_id: str, runtime: ToolRuntime, offset: int = 0, max_chars: int = 4000) -> dict:
-        """按记录 ID 分页读取当前会话里的一条检查点、消息或工具输出。
+    def context_read(
+        record_id: str, runtime: ToolRuntime, offset: int = 0, max_chars: int = 4000,
+        session_id: str | None = None,
+    ) -> dict:
+        """按记录 ID 分页读取检查点、消息或工具输出。默认当前会话，可指定同账户的 session_id。
 
         offset 从 0 开始，下一页使用 next_offset，null 表示读完。
         """
-        thread_id = thread_id_from(runtime.config)
-        if not thread_id:
-            return {"ok": False, "error": "会话检索需要有效的会话。"}
-        return archive.read(thread_id, record_id, offset, max_chars)
+        try:
+            return archive.read(archive.authorized_thread(thread_id_from(runtime.config), session_id), record_id, offset, max_chars)
+        except ValueError as error:
+            return {"ok": False, "error": str(error)}
 
     return [context_search, context_read]

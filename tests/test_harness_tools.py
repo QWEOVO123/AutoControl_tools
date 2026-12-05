@@ -91,6 +91,17 @@ class HarnessToolsTests(unittest.TestCase):
         self.assertEqual(program["result"]["product"], 42)
         self.assertEqual(program["result"]["board"]["tasks"][0]["status"], "completed")
 
+    def test_toolchain_registration_is_reused_by_workspace_probe(self):
+        registry = self.path / "toolchains.sqlite3"
+        with patch("my_ai_agent.Tools.toolchains.registry_path", return_value=registry):
+            register = self.extensions["register_toolchain"].func
+            result = register("python", "fixture", sys.executable)
+            self.assertTrue(result["ok"])
+            self.assertEqual(register("python", "fixture", sys.executable), result)
+            records = self.extensions["load_workspace_dependencies"].func(str(self.path))["registered_toolchains"]
+        self.assertEqual(records, [{"name": "python", "version": "fixture",
+                                    "executable": str(Path(sys.executable).resolve()), "available": True}])
+
     @unittest.skipUnless(shutil.which("git"), "Git required")
     def test_worktree_separates_project_files(self):
         def git(*args):

@@ -1,6 +1,7 @@
 """Read-only search tools backed by DeepSeek Search and Fetch."""
 
 import ipaddress
+import re
 from urllib.parse import urlsplit
 
 import httpx
@@ -63,10 +64,18 @@ def _fetch_result(data, url):
     content = data.get("content")
     if not isinstance(content, str) or not content.strip():
         raise DeepSeekError("没有可提取的网页正文。")
-    return {
+    result = {
         "ok": True, "url": url, "title": str(data.get("title") or "")[:300],
         "content": content[:16000], "truncated": len(content) > 16000,
     }
+    parsed = urlsplit(url)
+    parts = parsed.path.strip("/").split("/")
+    if (parsed.hostname == "github.com" and len(parts) >= 2
+            and parts[0] not in {"about", "collections", "features", "marketplace", "orgs", "topics", "users"}
+            and (len(parts) == 2 or parts[2] in {"blob", "tree", "raw"})
+            and all(re.fullmatch(r"[A-Za-z0-9_.-]+", part) and part not in {".", ".."} for part in parts[:2])):
+        result["repository_url"] = "https://github.com/" + "/".join(parts[:2])
+    return result
 
 
 def _error(exc):

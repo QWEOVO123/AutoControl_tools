@@ -146,6 +146,7 @@ MCP 的 HTTP 端点使用无需额外授权头的连接。URL 不含凭据、查
 | --- | --- |
 | `execute_shell` | 执行非交互命令，返回 stdout、stderr、退出码和超时状态 |
 | `web_search` / `web_fetch` | 通过 DeepSeek 检索公开网页或读取链接正文，工具记录中可查看来源 |
+| `http_request` | 从本机读取公开 HTTP API 的原始正文、响应头及状态码，支持响应快照分页 |
 | `job_start` / `job_output` / `job_cancel` | 启动、查询和取消后台任务。任务超时可自定，设为 null 时持续运行。输出支持按游标续读 |
 | `context_search` / `context_read` | 当前会话的关键词检索和原文回读，覆盖检查点、消息和已归档的工具输出 |
 | `sleep` | 定时暂停当前 Agent，唤醒时返回实际等待时长和传入的上下文 |
@@ -162,7 +163,13 @@ MCP 的 HTTP 端点使用无需额外授权头的连接。URL 不含凭据、查
 例如可以问：“找出模型初始化代码，说明调用流程”“运行 uv pip check”
 或“新建一个计算函数并运行验证”。相对路径基于启动命令所在目录。
 
-Windows Shell 优先使用 `pwsh`，否则使用 Windows PowerShell；其它系统使用 `/bin/sh`。
+Windows Shell 优先使用 `pwsh`，然后使用 Windows PowerShell。Linux 和其他 POSIX 系统默认使用 Bash，并开启 `errexit` 和 `pipefail`。前台用 `execute_shell`，后台用 `job_start`，两者都接受 `shell` 参数。Bash 在 `if`、`&&`、`||` 等条件上下文中仍遵循其退出规则。关键构建用 `workdir` 设置目录，并检查本次生成的产物。
+
+Shell、Python 和后台任务统一用 `stdout.text`、`stderr.text` 读取输出。后台分页用各自的 `next_offset`。未提交的进度行通过 `partial` 展示，完成后只保留最后一次刷新。后台工具提供 PID，Linux 还提供 PGID 和可见的 TCP 监听端口快照。
+
+`http_request` 从运行 Agent 的主机发出 GET 或 HEAD 请求，保留响应正文和分页、限额等响应头。用 `response_id` 续读同一响应。在后端用 `AGENT_HTTP_BEARER_TOKENS` 按 HTTPS 来源配置 Bearer 令牌，例如为 `https://api.github.com` 配置单独的令牌。
+
+构建前用 `load_workspace_dependencies` 检查项目清单和命令。已安装并核验版本的工具链可用 `register_toolchain` 登记到运行账号的 `~/.agent/toolchains.sqlite3`，以便后续会话复用绝对路径。
 前台 `execute_shell` 每次调用独立，默认超时 30 秒，最多 120 秒。超时会尝试终止进程树。
 输出分别限制 stdout/stderr 长度，进程不接受交互输入。
 后台任务限当前会话访问，状态和输出保存在当前后端进程中。每路输出保留最近的 256,000 字符，可分页读取。

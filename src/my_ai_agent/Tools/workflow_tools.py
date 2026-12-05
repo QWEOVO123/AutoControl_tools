@@ -37,17 +37,25 @@ except Exception as error:
 """
 
 COMPOSABLE_TOOLS = {
-    "read", "write", "edit", "glob", "grep", "read_file", "write_file", "edit_file", "find_files",
+    "read_file", "write_file", "edit_file", "find_files",
     "search_text", "apply_patch", "str_replace_editor", "list_directory", "math_compute", "get_current_time",
     "get_system_info", "multiply", "web_search", "web_fetch", "skill", "lsp", "context_search", "context_read",
-    "session_event_search", "session_event_read", "session_event_trace", "job_list", "team_task_get", "team_task_list",
+    "session_event_trace", "job_list", "team_task_get", "team_task_list",
     "team_task_create", "team_task_update", "list_agents", "list_workspace", "get_goal", "load_workspace_dependencies",
+}
+LEGACY_NAMES = {
+    "read": "read_file", "write": "write_file", "edit": "edit_file",
+    "glob": "find_files", "grep": "search_text",
+    "session_event_search": "context_search", "session_event_read": "context_read",
 }
 
 
 def workflow_tools(catalog):
     def invoke(name, arguments, runtime):
-        if not isinstance(name, str) or name not in COMPOSABLE_TOOLS:
+        if not isinstance(name, str):
+            raise ValueError("该工具未开放给程序化编排。")
+        name = LEGACY_NAMES.get(name, name)
+        if name not in COMPOSABLE_TOOLS:
             raise ValueError("该工具未开放给程序化编排。")
         if not isinstance(arguments, dict) or "runtime" in arguments:
             raise ValueError("arguments 必须是工具参数对象。")

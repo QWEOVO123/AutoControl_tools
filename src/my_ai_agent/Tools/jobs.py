@@ -12,9 +12,10 @@ import time
 from typing import BinaryIO
 from uuid import uuid4
 
+from .job_processes import job_processes
+from .output import OutputBuffer
 from .shell_tools import _process_options, _stop_process_tree
 
-OUTPUT_LIMIT = 256_000
 ACTIVE_LIMIT = 16
 RETAINED_LIMIT = 64
 RETENTION_SECONDS = 3600
@@ -23,32 +24,6 @@ RETENTION_SECONDS = 3600
 def validate_seconds(value: float) -> None:
     if not math.isfinite(value) or value < 0:
         raise ValueError("时间必须是非负的有限秒数。")
-
-
-@dataclass
-class OutputBuffer:
-    text: str = ""
-    dropped: int = 0
-
-    def append(self, text: str):
-        self.text += text
-        excess = len(self.text) - OUTPUT_LIMIT
-        if excess > 0:
-            self.dropped += excess
-            self.text = self.text[excess:]
-
-    def read(self, offset: int, size: int) -> dict:
-        end = self.dropped + len(self.text)
-        if not 0 <= offset <= end:
-            raise ValueError("输出游标超出范围，请使用上次返回的 next_offset。")
-        start = max(offset, self.dropped)
-        text = self.text[start - self.dropped:start - self.dropped + size]
-        return {
-            "text": text,
-            "next_offset": start + len(text),
-            "has_more": start + len(text) < end,
-            "dropped_chars": start - offset,
-        }
 
 
 @dataclass
@@ -112,6 +87,8 @@ class Job:
                     pass
             with self.lock:
                 self.output_incomplete |= any(reader.is_alive() for reader in readers)
+                self.stdout.finish()
+                self.stderr.finish()
                 self.status = status
                 self.finished = time.monotonic()
             self.done.set()
@@ -132,11 +109,13 @@ class Job:
         return "completed" if self.process.returncode == 0 else "failed"
 
     def snapshot(self, stdout_offset=0, stderr_offset=0, limit=8000):
+        process = self.process_snapshot()
         with self.lock:
             elapsed = (self.finished if self.finished is not None else time.monotonic()) - self.started
             return {
                 "ok": self.status in {"running", "completed"},
                 "job_id": self.id,
+                **process,
                 "status": self.status,
                 "exit_code": self.process.returncode if self.finished is not None else None,
                 "elapsed_seconds": round(elapsed, 3),
@@ -147,6 +126,9 @@ class Job:
                 "output_incomplete": self.output_incomplete,
                 "error": self.error,
             }
+
+    def process_snapshot(self):
+        return job_processes(self.process.pid, self.process.poll() is None)
 
 
 class JobRegistry:
@@ -193,16 +175,22 @@ class JobRegistry:
             self._prune()
             job = self.jobs.get(job_id)
             if job is None or job.owner != owner:
-                raise ValueError("当前会话找不到此任务，任务可能已过期。")
+                raise ValueError("当前会话找不到此任务。请核对 job_id，或使用 job_list。")
             return job
 
     def list(self, owner):
         with self.lock:
             self._prune()
-            return [
-                {"job_id": job.id, "status": job.status, "workdir": str(job.workdir), "exit_code": job.process.poll()}
-                for job in self.jobs.values() if job.owner == owner
-            ]
+            jobs = [job for job in self.jobs.values() if job.owner == owner]
+        result = []
+        for job in jobs:
+            process = job.process_snapshot()
+            with job.lock:
+                result.append({
+                    "job_id": job.id, **process, "status": job.status, "workdir": str(job.workdir),
+                    "exit_code": job.process.returncode if job.finished is not None else None,
+                })
+        return result
 
     def close(self, owner=None):
         with self.lock:

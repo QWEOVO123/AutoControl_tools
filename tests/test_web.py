@@ -296,7 +296,8 @@ class DeepSeekThinkingTests(unittest.TestCase):
 
         self.assertEqual([request["reasoning_effort"] for request in requests], ["max", "max", "low", "none", "high"])
         first_tools = {entry["function"]["name"]: entry["function"] for entry in requests[0]["tools"]}
-        self.assertTrue({"read_file", "job_output", "cordis_inspect", "mcp_connect"} <= first_tools.keys())
+        self.assertTrue({"read_file", "job_output", "cordis_inspect", "mcp_connect", "http_request"} <= first_tools.keys())
+        self.assertFalse({"read", "write", "glob", "grep", "bash", "pwsh", "job_kill", "session_event_read"} & first_tools.keys())
         self.assertNotIn("mcp_list", first_tools)
         self.assertNotIn("plugin_call", first_tools)
         self.assertTrue(first_tools["read_file"]["description"])

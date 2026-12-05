@@ -10,6 +10,7 @@ from .math_tools import math_compute
 from .shell_tools import execute_shell
 from .task_tools import execute_python, job_cancel, job_output, job_start, sleep
 from .web_tools import web_fetch, web_search
+from .http_tools import http_request
 from .system_tools import (
     get_current_time,
     get_system_info,
@@ -19,6 +20,7 @@ from .system_tools import (
 TOOLS = [
     web_search,
     web_fetch,
+    http_request,
     execute_shell,
     job_start,
     job_output,

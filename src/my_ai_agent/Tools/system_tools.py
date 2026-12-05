@@ -13,12 +13,25 @@ def get_current_time() -> str:
 @tool
 def get_system_info() -> dict:
     """获取当前计算机的操作系统、处理器和架构信息。"""
+    processor = platform.processor()
+    if not processor and sys.platform == "linux":
+        try:
+            fields = {}
+            for line in Path("/proc/cpuinfo").read_text(errors="replace").splitlines():
+                name, separator, value = line.partition(":")
+                if separator and value.strip():
+                    fields.setdefault(name.strip().casefold(), value.strip())
+            processor = fields.get("model name") or fields.get("hardware") or fields.get("processor", "")
+            if processor.isdecimal():
+                processor = ""
+        except OSError:
+            pass
     return {
         "system": platform.system(),
         "release": platform.release(),
         "version": platform.version(),
         "machine": platform.machine(),
-        "processor": platform.processor(),
+        "processor": processor or platform.machine(),
         "cwd": str(Path.cwd()),
         "python_version": platform.python_version(),
         "python_executable": sys.executable,
